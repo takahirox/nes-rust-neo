@@ -24,7 +24,11 @@ const diskToggle = get('disk-toggle');
 const biosInput = get('bios');
 const biosButton = get('open-bios');
 const help = get('help');
-const prefs = { scale: '3', display: 'crt', volume: 100, muted: false };
+const speedControls = get('speed-controls');
+const speedButton = get('hold-speed');
+const speedSelect = get('speed-multiplier');
+const speedOptions = new Set(Array.from(speedSelect.options, option => Number(option.value)));
+const prefs = { scale: '3', display: 'crt', volume: 100, muted: false, speed: Number(speedSelect.value) };
 const sound = new Sound();
 const saves = new BatterySaves();
 const warnings = new Map();
@@ -39,6 +43,7 @@ let biosRemembered = false;
 let running = false;
 let busy = false;
 let restoringState = false;
+let playbackSpeed = 1;
 let previous;
 let budget = 0;
 let lastSave = 0;
@@ -82,7 +87,23 @@ function unlockAudio() {
 function enabled() {
   return Boolean(active && running && !busy && !document.hidden);
 }
-const pads = controls(document.querySelector('.touch'), enabled, unlockAudio);
+
+function resetPacing() {
+  previous = undefined;
+  budget = 0;
+}
+
+function updateSpeed(held = playbackSpeed !== 1) {
+  const speed = held ? prefs.speed : 1;
+  if (speed === playbackSpeed) return;
+  playbackSpeed = speed;
+  // Discard debt and fractional progress from the previous rate.
+  resetPacing();
+  speedButton.toggleAttribute('data-active', held);
+  sound.setSuppressed(held);
+}
+
+const pads = controls(document.querySelector('.touch'), enabled, unlockAudio, speedButton, updateSpeed);
 const saveControls = createSaveControls({
   current: () => ({ active, busy, core }), operate, notice, releaseInput: pads.clear,
   focusSaveControl, restoreState, changeProfile, importProfile, removeProfile,
@@ -157,6 +178,9 @@ function applyPreferences() {
   mute.setAttribute('aria-label', muteLabel);
   mute.title = muteLabel;
   sound.settings(prefs.volume / 100, prefs.muted);
+  speedSelect.value = String(prefs.speed);
+  speedButton.toggleAttribute('data-slow', prefs.speed < 1);
+  updateSpeed();
 }
 
 try {
@@ -166,6 +190,7 @@ try {
     if (['pixel', 'crt'].includes(stored.display)) prefs.display = stored.display;
     if (Number.isFinite(stored.volume) && stored.volume > 0) prefs.volume = Math.min(100, stored.volume);
     prefs.muted = stored.muted === true || stored.volume === 0;
+    if (speedOptions.has(stored.speed)) prefs.speed = stored.speed;
   }
 } catch {
   warn('preferences', 'Could not read preferences from browser storage.');
@@ -234,15 +259,15 @@ async function refreshLibrary() {
 function clearTransient() {
   pads.clear();
   sound.clear();
-  previous = undefined;
-  budget = 0;
+  resetPacing();
 }
 
 async function operate(operation, { message, preserveInput = false } = {}) {
   if (busy || !core) return;
   busy = true;
   get('library-status').textContent = '';
-  if (!preserveInput) clearTransient();
+  if (preserveInput) resetPacing();
+  else clearTransient();
   syncUI();
   try {
     await operation();
@@ -409,7 +434,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
     new Option(`Disk ${Math.floor(side / 2) + 1} — ${side % 2 ? 'B' : 'A'}`, String(side))));
   showDiskState();
   running = true;
-  budget = frameMs;
+  budget = 1;
   get('empty').hidden = true;
   get('inserted').textContent = name;
   get('inserted').title = name;
@@ -758,12 +783,20 @@ get('volume').oninput = event => {
 };
 get('scale').onchange = event => { prefs.scale = event.target.value; storePreferences(); };
 get('display').onchange = event => { prefs.display = event.target.value; storePreferences(); };
+speedSelect.onchange = () => {
+  const speed = Number(speedSelect.value);
+  if (speedOptions.has(speed)) {
+    prefs.speed = speed;
+    storePreferences();
+  }
+};
 
 const fullscreen = get('fullscreen');
 const exitFullscreen = get('exit-fullscreen');
 const stateControls = get('state-controls');
 const saveData = get('save-data');
 const normalSaveData = saveData.parentElement;
+const normalSpeedControls = speedControls.parentElement;
 const playerChrome = document.querySelectorAll('header, .toolbar, .game-entry, .notices');
 let fullscreenFromKeyboard = false;
 fullscreen.onclick = async event => {
@@ -779,10 +812,11 @@ document.addEventListener('fullscreenchange', () => {
   const expanded = document.fullscreenElement === presentation;
   for (const element of playerChrome) element.inert = expanded;
   if (expanded) {
-    exitFullscreen.before(stateControls, saveData);
+    exitFullscreen.before(stateControls, saveData, speedControls);
   } else {
     fullscreen.before(stateControls);
     normalSaveData.append(saveData);
+    normalSpeedControls.prepend(speedControls);
   }
   pads.clear();
   // A native picker or browser shortcut can leave fullscreen while a dialog is open.
@@ -817,12 +851,15 @@ window.addEventListener('pagehide', () => {
 
 function animate(now) {
   if (enabled()) {
-    if (previous !== undefined) budget = Math.min(5 * frameMs, budget + now - previous);
-    previous = now;
     const input = pads.sample();
+    if (previous !== undefined) {
+      const maxFrames = playbackSpeed > 1 ? 8 : 5;
+      budget = Math.min(maxFrames, budget + (now - previous) / frameMs * playbackSpeed);
+    }
+    previous = now;
     let drew = false;
-    while (budget >= frameMs) {
-      budget -= frameMs;
+    while (budget >= 1) {
+      budget--;
       if (!core.runFrame(...input)) {
         running = false;
         clearTransient();
@@ -831,7 +868,7 @@ function animate(now) {
         syncUI();
         break;
       }
-      sound.queue(core.audio());
+      if (playbackSpeed === 1) sound.queue(core.audio());
       drew = true;
     }
     if (drew) core.draw(context, image);

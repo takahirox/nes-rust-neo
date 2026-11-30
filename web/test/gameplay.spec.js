@@ -6,6 +6,83 @@ import { frames, replays } from '../../tests/roms/replay.mjs';
 const fixtures = new URL('../../tests/generated/', import.meta.url);
 const pickup = name => new URL(name + '.nes', fixtures);
 
+test('momentary speed scales the production NES and FDS frame budget', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+  await page.addInitScript(() => {
+    const instantiate = WebAssembly.instantiate;
+    window.frameCalls = 0;
+    WebAssembly.instantiate = async (...args) => {
+      const result = await instantiate(...args);
+      const api = result.instance.exports;
+      const run_frame = (...input) => {
+        window.frameCalls++;
+        return api.run_frame(...input);
+      };
+      return { ...result, instance: { exports: { ...api, run_frame } } };
+    };
+  });
+  await page.goto('./');
+  await expect(page.locator('#change-cartridge')).toBeEnabled();
+  const multiplier = page.locator('#speed-multiplier');
+  await expect(multiplier).toHaveValue('2');
+  expect(await multiplier.locator('option').allTextContents()).toEqual([
+    '0.25×', '0.5×', '0.75×', '1.5×', '2×', '3×', '4×', '8×',
+  ]);
+
+  async function open(name) {
+    await page.locator('#rom').setInputFiles(fileURLToPath(new URL(name, fixtures)));
+    await expect(page.locator('#inserted')).toHaveText(name);
+    await expect(page.locator('#play')).toBeEnabled();
+  }
+
+  async function advance(ms, skip = false) {
+    const before = await page.evaluate(() => window.frameCalls);
+    if (skip) await page.clock.fastForward(ms);
+    else await page.clock.runFor(ms);
+    return await page.evaluate(() => window.frameCalls) - before;
+  }
+
+  async function expectRate(framesPerSecond) {
+    const actual = await advance(1000);
+    // The transition resets the clock at the next animation callback.
+    expect(actual).toBeGreaterThanOrEqual(framesPerSecond - 6);
+    expect(actual).toBeLessThanOrEqual(framesPerSecond + 2);
+  }
+
+  await open('diagnostic.nes');
+  for (const [value, rate] of [['0.5', 30], ['2', 120], ['4', 240]]) {
+    await multiplier.selectOption(value);
+    await expectRate(60);
+    await page.keyboard.down('f');
+    await expectRate(rate);
+    await page.keyboard.up('f');
+    await expectRate(60);
+  }
+
+  await multiplier.selectOption('8');
+  await page.keyboard.down('f');
+  expect(await advance(16)).toBe(0);
+  expect(await advance(5000, true)).toBe(8);
+  await page.keyboard.up('f');
+  expect(await advance(16)).toBe(0);
+  await expectRate(60);
+
+  await page.locator('#bios').setInputFiles(fileURLToPath(new URL('fds-bios.rom', fixtures)));
+  await expect(page.locator('#forget-bios')).not.toHaveAttribute('hidden');
+  await open('fds-relay.fds');
+  await expect(page.locator('#disk-controls')).toBeVisible();
+  await multiplier.selectOption('0.5');
+  await page.keyboard.down('f');
+  await expectRate(30);
+  await page.keyboard.up('f');
+  await expectRate(60);
+
+  await page.reload();
+  await expect(multiplier).toHaveValue('0.5');
+  await expect(page.locator('#hold-speed')).toBeDisabled();
+});
+
 for (const [name, replay] of Object.entries(replays)) {
   test(`${name} runs five minutes through the production Wasm core`, async ({ page }) => {
     test.setTimeout(180_000);
