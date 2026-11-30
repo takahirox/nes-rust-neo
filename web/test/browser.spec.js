@@ -82,8 +82,14 @@ async function instrumentDevices(page) {
     };
     const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
     window.gamepadButtons = buttons;
+    const pad = { index: 0, mapping: 'standard', axes: [0, 0], buttons };
+    let connected = true;
+    window.setGamepadConnected = value => {
+      connected = value;
+      if (!value) window.dispatchEvent(Object.assign(new Event('gamepaddisconnected'), { gamepad: pad }));
+    };
     Object.defineProperty(navigator, 'getGamepads', {
-      value: () => [{ index: 0, mapping: 'standard', axes: [0, 0], buttons }],
+      value: () => connected ? [pad] : [],
     });
 
     // Keep the real Web Audio graph. Tap the signal after the app's gain node.
@@ -242,6 +248,104 @@ test('playback, controls, display, real audio and hidden-tab suspension', async 
   await expect(page.getByRole('group', { name: 'Controls reference' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('group', { name: 'Controls reference' })).toBeHidden();
+});
+
+test('speed holds coexist with gameplay and restore audio and input on release', async ({ page }) => {
+  await instrumentDevices(page);
+  await coreReady(page);
+  await choose(page);
+  const speed = page.locator('#hold-speed');
+  const multiplier = page.locator('#speed-multiplier');
+  const play = page.locator('#play');
+  const held = () => expect(speed).toHaveAttribute('data-active', '');
+  const released = () => expect(speed).not.toHaveAttribute('data-active');
+  const shoulder = pressed => page.evaluate(value => new Promise(resolve => {
+    window.gamepadButtons[5].pressed = value;
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }), pressed);
+  const gain = () => page.evaluate(() => window.audioProbe.gain.gain.value);
+  const stopped = () => page.evaluate(() => window.audioProbe.stops);
+
+  await page.locator('#volume').fill('23');
+  await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
+  await expect.poll(gain).toBeCloseTo(.23);
+  await page.locator('canvas').focus();
+  const stopsBefore = await stopped();
+  await speed.scrollIntoViewIfNeeded();
+  const bounds = await speed.boundingBox();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await held();
+  expect(await gain()).toBe(0);
+  expect(await stopped()).toBeGreaterThan(stopsBefore);
+  const startsDuringHold = await page.evaluate(() => window.audioProbe.starts);
+  await expect(page.locator('#volume')).toHaveValue('23');
+  await page.keyboard.down('f');
+  await key(page, 'x', pressColor);
+  expect(await page.evaluate(() => window.audioProbe.starts)).toBe(startsDuringHold);
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await held();
+  await shoulder(true);
+  await page.keyboard.up('f');
+  await held();
+  await page.evaluate(() => window.setGamepadConnected(false));
+  await released();
+  expect(await gain()).toBeCloseTo(.23);
+  await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
+
+  await page.locator('#mute').click();
+  await multiplier.selectOption('0.5');
+  await page.keyboard.down('f');
+  await held();
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+  await released();
+  await page.keyboard.down('f'); // The repeated keydown must leave speed off.
+  await released();
+  await page.keyboard.up('f');
+  expect(await gain()).toBe(0);
+  await expect(page.locator('#mute')).toHaveAttribute('aria-pressed', 'true');
+
+  await page.evaluate(() => window.setGamepadConnected(true));
+  await held();
+  await play.click();
+  await expect(speed).toBeDisabled();
+  await released();
+  await play.click();
+  await expect(speed).toBeEnabled();
+  await expect(speed).not.toHaveAttribute('data-active');
+  await shoulder(false);
+  await page.keyboard.down('f');
+  await held();
+  await page.evaluate(() => window.changeVisibility(true));
+  await released();
+  await page.evaluate(() => window.changeVisibility(false));
+  await page.keyboard.up('f');
+  await released();
+
+  await page.locator('#save-state').click();
+  await expect(page.locator('#status')).toHaveText('State saved.');
+  for (const control of ['reset', 'load-state']) {
+    await shoulder(true);
+    await held();
+    await page.locator('#' + control).click();
+    await expect(speed).toBeEnabled();
+    await released();
+    await shoulder(false);
+  }
+  await shoulder(true);
+  await held();
+  await choose(page, 'diagnostic-alternate');
+  await released();
+  await shoulder(false);
+
+  await page.locator('#fullscreen').click();
+  await expect(page.locator(':fullscreen #speed-controls')).toBeVisible();
+  await page.keyboard.down('f');
+  await held();
+  await page.keyboard.up('f');
+  await released();
+  await expect(multiplier).toHaveValue('0.5');
 });
 
 test('CRT scanlines fade at mobile size and return at desktop size', async ({ page }) => {
