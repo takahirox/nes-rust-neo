@@ -5,6 +5,7 @@ export class Sound {
   #sources = new Set();
   #volume = 1;
   #muted = false;
+  #suppressed = false;
 
   get muted() { return this.#muted; }
   get active() { return this.#context?.state === 'running'; }
@@ -12,8 +13,19 @@ export class Sound {
   settings(volume, muted) {
     this.#volume = volume;
     this.#muted = muted;
-    if (this.#gain) this.#gain.gain.value = muted ? 0 : volume;
+    this.#updateGain();
     if (muted) this.clear();
+  }
+
+  setSuppressed(suppressed) {
+    if (this.#suppressed === suppressed) return;
+    this.#suppressed = suppressed;
+    this.#updateGain();
+    this.clear();
+  }
+
+  #updateGain() {
+    if (this.#gain) this.#gain.gain.value = this.#muted || this.#suppressed ? 0 : this.#volume;
   }
 
   async unlock() {
@@ -43,7 +55,7 @@ export class Sound {
 
   queue(samples) {
     const context = this.#context;
-    if (!this.active || this.#muted || !samples.length) return;
+    if (!this.active || this.#muted || this.#suppressed || !samples.length) return;
     const now = context.currentTime;
     if (this.#next > now + .10) return;
     if (this.#next < now) this.#next = now + .025;

@@ -163,6 +163,30 @@ canvas:focus-visible { outline-offset: -3px; }
 .toolbar { grid-area: 2 / 1 / 3 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .toolbar button { padding: 7px 12px; font-size: 13px; }
 .playback-controls, .toolbar-settings { display: contents; }
+#speed-controls { display: flex; flex: 0 0 auto; align-items: stretch; }
+#hold-speed {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+#hold-speed:focus-visible, #speed-multiplier:focus-visible { position: relative; z-index: 1; }
+#hold-speed .slow-speed, #hold-speed[data-slow] .fast-speed { display: none; }
+#hold-speed[data-slow] .slow-speed { display: initial; }
+#speed-multiplier {
+  width: 56px;
+  padding: 0 2px;
+  border-inline-start: 0;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  font-size: 13px;
+}
 .fullscreen-icon { display: none; }
 #play { width: 68px; }
 .sound, .options { display: flex; align-items: center; gap: 8px; }
@@ -265,6 +289,11 @@ canvas:focus-visible { outline-offset: -3px; }
   .toolbar .options select { padding-inline: 2px; }
   #volume { width: clamp(58px, 100vw - 264px, 96px); }
 }
+@media (orientation: portrait) and (max-width: 460px) {
+  .toolbar .options label { flex-direction: column; gap: 0; }
+  .toolbar .options select { min-height: 26px; padding: 2px 1px; font-size: 12px; }
+  #volume { width: clamp(44px, 100vw - 293px, 96px); }
+}
 @media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px),
        (orientation: landscape) and (pointer: coarse) {
   main { padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom)); }
@@ -282,13 +311,27 @@ canvas:focus-visible { outline-offset: -3px; }
   #volume { width: 64px; height: 34px; }
   #status { grid-area: 4 / 1 / 5 / -1; text-align: center; }
   @media (max-width: 760px) {
+    #play { width: 54px; }
     .toolbar .fullscreen-label { display: none; }
     .toolbar .fullscreen-icon { display: inline; font-size: 17px; line-height: 1; }
     .toolbar #fullscreen { width: 28px; padding-inline: 0; }
     .toolbar :is(#reset, #save-state, #load-state) { padding-inline: 3px; }
     .toolbar .options { gap: 4px; }
-    .toolbar .options label { gap: 3px; }
-    .toolbar .options select { padding-inline: 2px; }
+    .toolbar .options label { flex-direction: column; gap: 0; }
+    .toolbar .options select { min-height: 26px; padding: 2px; }
+    #volume { width: 48px; }
+  }
+  @media (width < 650px) {
+    .toolbar:has(#state-controls:not([hidden])) :is(.playback-controls, .toolbar-settings) {
+      display: flex;
+      flex: 1 0 100%;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+    }
+    .toolbar { row-gap: 2px; }
+    .picture { max-width: min(100%, calc(max(96px, 100svh - 222px) * var(--nes-aspect))); }
   }
 }
 @media (orientation: landscape) and (max-width: 760px) and (max-height: 360px) {
@@ -308,12 +351,10 @@ canvas:focus-visible { outline-offset: -3px; }
     pointer-events: none;
   }
   .game-presentation:not(:fullscreen) #status:not(:empty) { padding: 4px 8px; }
-  /* Keep the playback controls and settings on one row at short heights. */
+  /* Keep the two toolbar groups compact at short heights. */
   .toolbar button { font-size: 12px; }
   #play { width: 54px; }
   .toolbar #choose-state { inline-size: 92px; }
-  .toolbar .options label { flex-direction: column; gap: 0; }
-  .toolbar .options select { min-height: 26px; padding-block: 2px; }
   @media (width < 560px) {
     .toolbar { column-gap: 3px; }
     #play { width: 50px; padding-inline: 4px; }
@@ -363,7 +404,7 @@ canvas:focus-visible { outline-offset: -3px; }
   gap: 4px;
   padding-block-start: 4px;
 }
-.fullscreen-controls button {
+.fullscreen-controls :is(button, select) {
   min-height: 44px;
   padding: 4px 8px;
   background: #20262b;
@@ -372,6 +413,7 @@ canvas:focus-visible { outline-offset: -3px; }
   font-size: 13px;
 }
 .fullscreen-controls button:hover:enabled { background: #353d45; }
+#hold-speed[data-active] { background: var(--accent); border-color: var(--accent); color: white; }
 .fullscreen-controls #save-data { width: 100px; max-width: none; }
 .fullscreen-controls #active-save-name { color: #c3cbd0; }
 .game-presentation:fullscreen #status {
@@ -397,10 +439,12 @@ canvas:focus-visible { outline-offset: -3px; }
 }
 #fullscreen-save-message { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
 #fullscreen-retry-save { min-height: 44px; padding: 6px 12px; color: #252b32; }
-@media (max-width: 420px) {
+@media (max-width: 540px) {
   .fullscreen-controls .fullscreen-label { display: none; }
   .fullscreen-controls .fullscreen-icon { display: inline; font-size: 20px; line-height: 1; }
   .fullscreen-controls #exit-fullscreen { min-width: 44px; }
+}
+@media (max-width: 470px) {
   .fullscreen-controls #choose-state { inline-size: 82px; }
   .fullscreen-controls :is(#save-state, #load-state) { width: 44px; padding-inline: 3px; }
   .fullscreen-controls #save-data { width: 70px; padding-inline: 4px; white-space: nowrap; }
@@ -490,6 +534,17 @@ canvas:focus-visible { outline-offset: -3px; }
     white-space: nowrap;
   }
   #disk-status { width: 64px; }
+  @media (width >= 500px) {
+    /* A second drive row would push the playback toolbar below the viewport. */
+    .game-presentation:not(:fullscreen) #disk-controls {
+      max-inline-size: 100%;
+      flex-wrap: nowrap;
+    }
+    .game-presentation:not(:fullscreen) #disk-status {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+  }
 }
 .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
   max-width: min(100%, calc(max(160px, 100svh - 212px) * var(--nes-aspect)));
@@ -503,6 +558,11 @@ canvas:focus-visible { outline-offset: -3px; }
        (orientation: landscape) and (pointer: coarse) {
   .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
     max-width: min(100%, calc(max(96px, 100svh - 237px) * var(--nes-aspect)));
+  }
+  @media (width < 650px) {
+    .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
+      max-width: min(100%, calc(max(96px, 100svh - 266px) * var(--nes-aspect)));
+    }
   }
 }
 @media (pointer: coarse) {

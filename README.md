@@ -30,6 +30,8 @@ Choose **Open game**, then **Open local game…**, and select a locally obtained
 
 The on-screen controller supports simultaneous touch buttons and sliding diagonals. It sits beside the video on short landscape screens and stays available in fullscreen on touch devices. Keyboard and touch control player 1. A second standard gamepad controls player 2. Pause, window focus loss and hidden tabs release held input. Hidden tabs suspend emulation and audio. Use a button or key gesture to activate audio if the browser requires it.
 
+Choose a speed multiplier in the playback toolbar (0.25× to 8×, default 2×). The browser remembers the selection. Hold the speed icon, **F**, or the first standard gamepad’s right shoulder button (**RB/R**) to apply it while playing. The same control is available in fullscreen. Release to return to 1× and restore your audio settings.
+
 Successfully imported games appear together under **My games** in the **Open game** or **Change game** picker. Select any remembered entry to open it. **Remove** forgets the entry and retains its progress. Existing imported cartridges and battery saves use their original storage and SHA-256 keys.
 
 The first disk load asks for a lawfully obtained raw 8 KiB FDS BIOS, often named `disksys.rom`. BIOS validation checks the exact size of 8,192 bytes. The emulator accepts any raw firmware of that size and has no checksum allowlist. The verified firmware is the original diagnostic BIOS described in [FDS verification](docs/fds-verification.md). The picker can replace or forget the locally stored BIOS. Cancelling a game or BIOS selection, or encountering a validation or save-restore error, preserves the current game and its play or pause state.
