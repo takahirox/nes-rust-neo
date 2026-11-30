@@ -266,10 +266,18 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   const gain = () => page.evaluate(() => window.audioProbe.gain.gain.value);
   const stopped = () => page.evaluate(() => window.audioProbe.stops);
 
+  async function selectMultiplier(value) {
+    await multiplier.focus();
+    await page.keyboard.press(value);
+    await expect(multiplier).toHaveValue(value);
+    await expect(multiplier).toBeFocused();
+    await released();
+  }
+
   await page.locator('#volume').fill('23');
   await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
   await expect.poll(gain).toBeCloseTo(.23);
-  await page.locator('canvas').focus();
+  await selectMultiplier('3');
   const stopsBefore = await stopped();
   await speed.scrollIntoViewIfNeeded();
   const bounds = await speed.boundingBox();
@@ -280,8 +288,8 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   expect(await stopped()).toBeGreaterThan(stopsBefore);
   const startsDuringHold = await page.evaluate(() => window.audioProbe.starts);
   await expect(page.locator('#volume')).toHaveValue('23');
-  await page.keyboard.down('f');
   await key(page, 'x', pressColor);
+  await page.keyboard.down('f');
   expect(await page.evaluate(() => window.audioProbe.starts)).toBe(startsDuringHold);
   await page.mouse.move(0, 0);
   await page.mouse.up();
@@ -295,11 +303,7 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
 
   await page.locator('#mute').click();
-  await multiplier.focus();
-  await page.keyboard.press('4');
-  await expect(multiplier).toHaveValue('4');
-  await expect(multiplier).toBeFocused();
-  await released();
+  await selectMultiplier('2');
   await page.keyboard.down('f');
   await held();
   await key(page, 'x', secondPressColor);
@@ -311,8 +315,12 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   expect(await gain()).toBe(0);
   await expect(page.locator('#mute')).toHaveAttribute('aria-pressed', 'true');
 
+  await shoulder(false);
   await page.evaluate(() => window.setGamepadConnected(true));
+  await selectMultiplier('4');
+  await shoulder(true);
   await held();
+  await key(page, 'x', thirdPressColor);
   await play.click();
   await expect(speed).toBeDisabled();
   await released();
