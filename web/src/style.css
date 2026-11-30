@@ -534,6 +534,17 @@ canvas:focus-visible { outline-offset: -3px; }
     white-space: nowrap;
   }
   #disk-status { width: 64px; }
+  @media (width >= 500px) {
+    /* A second drive row would push the playback toolbar below the viewport. */
+    .game-presentation:not(:fullscreen) #disk-controls {
+      max-inline-size: 100%;
+      flex-wrap: nowrap;
+    }
+    .game-presentation:not(:fullscreen) #disk-status {
+      min-inline-size: 0;
+      overflow-wrap: anywhere;
+    }
+  }
 }
 .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
   max-width: min(100%, calc(max(160px, 100svh - 212px) * var(--nes-aspect)));
