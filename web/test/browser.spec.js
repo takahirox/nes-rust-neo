@@ -295,9 +295,14 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
 
   await page.locator('#mute').click();
-  await multiplier.selectOption('0.5');
+  await multiplier.focus();
+  await page.keyboard.press('4');
+  await expect(multiplier).toHaveValue('4');
+  await expect(multiplier).toBeFocused();
+  await released();
   await page.keyboard.down('f');
   await held();
+  await key(page, 'x', secondPressColor);
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await released();
   await page.keyboard.down('f'); // The repeated keydown must leave speed off.
@@ -345,7 +350,7 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await held();
   await page.keyboard.up('f');
   await released();
-  await expect(multiplier).toHaveValue('0.5');
+  await expect(multiplier).toHaveValue('4');
 });
 
 test('CRT scanlines fade at mobile size and return at desktop size', async ({ page }) => {

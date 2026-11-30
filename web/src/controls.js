@@ -3,7 +3,7 @@ const keys = new Map([
   ['ArrowUp', 16], ['ArrowDown', 32], ['ArrowLeft', 64], ['ArrowRight', 128],
 ]);
 
-export function controls(panel, enabled, gesture, speedButton, onSpeedChange) {
+export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedChange) {
   const keyboard = new Set();
   const pointers = new Map();
   const keyboardButtons = new Set();
@@ -61,17 +61,20 @@ export function controls(panel, enabled, gesture, speedButton, onSpeedChange) {
     const { code, target } = event;
     if (!enabled() || event.ctrlKey || event.altKey || event.metaKey ||
         target.closest?.('input, dialog, #help, #cartridge-picker')) return;
-    if ((code === 'KeyF' && !target.closest?.('select:not(#speed-multiplier)')) ||
+    const select = target.closest?.('select');
+    if ((code === 'KeyF' && (!select || select.id === 'speed-multiplier')) ||
         (target === speedButton && (code === 'Space' || code === 'Enter'))) {
       event.preventDefault();
       if (!event.repeat) {
+        // The speed shortcut resumes gameplay after keyboard selection.
+        if (select) canvas.focus({ preventScroll: true });
         speedKeys.add(code);
         updateSpeed();
         gesture();
       }
       return;
     }
-    if (target.closest?.('select') || (code === 'Enter' && target.closest?.('button'))) return;
+    if (select || (code === 'Enter' && target.closest?.('button'))) return;
     if (keys.has(code)) {
       event.preventDefault();
       keyboard.add(code);
