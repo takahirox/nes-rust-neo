@@ -103,7 +103,7 @@ function updateSpeed(held = playbackSpeed !== 1) {
   sound.setSuppressed(held);
 }
 
-const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedButton, updateSpeed);
+const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedButton, speedSelect, updateSpeed);
 const saveControls = createSaveControls({
   current: () => ({ active, busy, core }), operate, notice, releaseInput: pads.clear,
   focusSaveControl, restoreState, changeProfile, importProfile, removeProfile,

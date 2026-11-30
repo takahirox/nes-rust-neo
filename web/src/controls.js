@@ -3,7 +3,7 @@ const keys = new Map([
   ['ArrowUp', 16], ['ArrowDown', 32], ['ArrowLeft', 64], ['ArrowRight', 128],
 ]);
 
-export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedChange) {
+export function controls(panel, canvas, enabled, gesture, speedButton, speedSelect, onSpeedChange) {
   const keyboard = new Set();
   const pointers = new Map();
   const keyboardButtons = new Set();
@@ -25,6 +25,10 @@ export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedCh
 
   function updateSpeed() {
     onSpeedChange(speedEnabled && (speedKeys.size > 0 || speedPointers.size > 0 || speedPad !== undefined));
+  }
+
+  function focusGameFromSpeedSelect() {
+    if (document.activeElement === speedSelect) canvas.focus({ preventScroll: true });
   }
 
   function clearSpeed(firstPad) {
@@ -62,12 +66,11 @@ export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedCh
     if (!enabled() || event.ctrlKey || event.altKey || event.metaKey ||
         target.closest?.('input, dialog, #help, #cartridge-picker')) return;
     const select = target.closest?.('select');
-    if ((code === 'KeyF' && (!select || select.id === 'speed-multiplier')) ||
+    if ((code === 'KeyF' && (!select || select === speedSelect)) ||
         (target === speedButton && (code === 'Space' || code === 'Enter'))) {
       event.preventDefault();
       if (!event.repeat) {
-        // The speed shortcut resumes gameplay after keyboard selection.
-        if (select) canvas.focus({ preventScroll: true });
+        focusGameFromSpeedSelect();
         speedKeys.add(code);
         updateSpeed();
         gesture();
@@ -116,6 +119,7 @@ export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedCh
   speedButton.addEventListener('contextmenu', event => event.preventDefault());
   speedButton.addEventListener('pointerdown', event => {
     if (!capture(speedButton, event)) return;
+    focusGameFromSpeedSelect();
     speedPointers.add(event.pointerId);
     updateSpeed();
     gesture();
@@ -182,7 +186,9 @@ export function controls(panel, canvas, enabled, gesture, speedButton, onSpeedCh
       const [firstPad, secondPad] = Array.from(connectedPads()).filter(standard);
       const shoulder = firstPad?.buttons[5]?.pressed;
       if (!shoulder || blockedShoulder !== firstPad.index) blockedShoulder = undefined;
+      const previousSpeedPad = speedPad;
       speedPad = shoulder && blockedShoulder === undefined ? firstPad.index : undefined;
+      if (speedPad !== undefined && speedPad !== previousSpeedPad) focusGameFromSpeedSelect();
       updateSpeed();
       const first = clean(local | (firstPad ? gamepad(firstPad) : 0));
       for (const button of buttons) button.toggleAttribute('data-active', Boolean(first & Number(button.dataset.pad)));
