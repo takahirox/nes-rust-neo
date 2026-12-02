@@ -5,7 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="description" content="Play local NES cartridges and Famicom Disk System games in your browser.">
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-    <link rel="icon" href="data:,">
+    <meta name="theme-color" content="#f5f5f2">
+    <link rel="manifest" href="./app.webmanifest">
+    <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
     <title>nes-rust-neo · NES emulator</title>
     <link rel="stylesheet" href="./style.css">
     <script type="module" src="./main.js"></script>
@@ -29,6 +32,7 @@
               <p>Choose a speed multiplier, then hold the speed button, F, or the first gamepad’s right shoulder (RB/R). Available in fullscreen. Audio is silent while the speed changes.</p>
               <p>Use Save state to choose a snapshot, then Save or Load. Save data manages separate in-game progress for cartridges with a battery and FDS games. These controls are also available in fullscreen. Export backups before clearing browser data.</p>
               <p>Open a local NES cartridge or FDS disk image. FDS games require a local 8 KiB BIOS. Use the disk controls to change sides when the game asks.</p>
+              <p>To install, use the browser’s install action on supported desktop or Android browsers. On iPhone, use Safari’s Share menu and choose Add to Home Screen. Open the app online once and let it finish caching before playing offline.</p>
             </div>
           </details>
           <a href="https://github.com/takahirox/nes-rust-neo">GitHub</a>
