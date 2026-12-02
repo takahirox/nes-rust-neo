@@ -1,6 +1,6 @@
 import { test, expect, devices } from '@playwright/test';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const generated = new URL('../../tests/generated/', import.meta.url);
@@ -337,6 +337,71 @@ test('guest video, side progression and exact disk writes survive reset, removal
   await expect.poll(async () => diskStorage(page, await saveKey(single), [0x44])).toEqual([0x45]);
   expect(await diskStorage(page, id)).toEqual([0x12, 0x23, 0x34]);
   expect(await readFile(fixture(multi))).toEqual(original);
+});
+
+test('a cached release reopens offline with playable NES and FDS games and their saves', async ({ page, context }) => {
+  async function restoreState() {
+    await page.locator('#choose-state').click();
+    await page.getByRole('button', { name: /^Select state/ }).click();
+    await button(page, 'Load state').click();
+    await expect(page.locator('#status')).toHaveText('State loaded.');
+  }
+
+  await ready(page);
+  const worker = await page.evaluate(async () => {
+    const { scope, active } = await navigator.serviceWorker.ready;
+    const names = await caches.keys();
+    const cache = await caches.open(names[0]);
+    return { scope, script: active.scriptURL, urls: (await cache.keys()).map(request => request.url).sort() };
+  });
+  const app = page.url();
+  expect(worker.scope).toBe(app);
+  expect(worker.script).toBe(new URL('service-worker.js', app).href);
+  const files = await readdir(new URL('../dist/', import.meta.url));
+  expect(worker.urls).toEqual(files.filter(name => name !== 'service-worker.js')
+    .map(name => new URL(name, app).href).sort());
+
+  await loadFile(page, nes);
+  await loaded(page, nes);
+  await waitRam(page, 0, 0xa5);
+  await page.keyboard.down('x');
+  await waitRam(page, 0x6000, 1);
+  await page.keyboard.up('x');
+  await saveState(page);
+
+  await loadFile(page, multi);
+  await localBios(page);
+  await booted(page);
+  await deliver(page);
+  const id = await saveKey(multi);
+  await expect.poll(() => diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
+  await saveState(page);
+
+  await context.setOffline(true);
+  const response = await page.reload();
+  expect(response.fromServiceWorker()).toBe(true);
+  await remembered(page, nes);
+  await loaded(page, nes);
+  await waitRam(page, 0, 0xa5);
+  expect(await peek(page, 0x6000)).toBe(1);
+  await page.keyboard.down('x');
+  await waitRam(page, 0x6000, 2);
+  await page.keyboard.up('x');
+  await restoreState();
+  expect(await peek(page, 0x6000)).toBe(1);
+
+  await remembered(page, multi);
+  await booted(page);
+  expect(await peek(page, 0x12)).toBe(0x12);
+  await deliver(page);
+  expect(await peek(page, 0x12)).toBe(0x13);
+  await restoreState();
+  expect(await peek(page, 0x12)).toBe(0x12);
+  await expect.poll(() => diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
+  expect(await page.evaluate(async () => {
+    const [name] = await caches.keys();
+    return (await (await caches.open(name)).keys()).map(request => request.url).sort();
+  })).toEqual(worker.urls);
 });
 
 test('reload preserves the newest writes on both sides while an earlier save is pending', async ({ page }) => {

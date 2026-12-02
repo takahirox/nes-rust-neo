@@ -16,6 +16,14 @@ npm --prefix web run serve
 
 Open the URL printed by the server. It serves the build at [http://127.0.0.1:4173/nes-rust-neo/](http://127.0.0.1:4173/nes-rust-neo/) to exercise repository-relative asset paths. The app uses WebAssembly, Web Audio, IndexedDB and Web Crypto. Use localhost or HTTPS for Web Crypto.
 
+## Install and play offline
+
+On supported desktop and Android browsers, use the browser’s install action for the [web player](https://takahirox.github.io/nes-rust-neo/). The browser decides whether to offer installation and where the action appears. On iPhone, open the player in Safari, use the Share menu and choose **Add to Home Screen**.
+
+Open the player online at least once and let it finish caching before going offline. You can then reopen it in the browser or as an installed app and play using local NES or FDS files and your local FDS BIOS. Updates download when you’re online and take effect after you close all open player windows and tabs.
+
+On some platforms, the browser and installed app may have separate storage. If a game or BIOS is missing, reopen the original local file in the installed app. Use the existing save data and save state export/import controls to back up or move progress.
+
 ## Play
 
 Choose **Open game**, then **Open local game…**, and select a locally obtained `.nes` cartridge or `.fds` disk image. The emulator validates the file contents, selects the hardware, and starts playback. Use **Play** or **Pause** to control execution and **Reset** to restart with saved cartridge RAM or disk changes intact. The initial display is **CRT** at up to **3×** scale, with volume at 100%. **Help** opens the keyboard reference.
