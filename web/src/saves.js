@@ -1,4 +1,5 @@
 import { listStates, readProfiles, readState, removeState, writeState } from './save-storage.js';
+import { requestPersistentStorage, storageErrorMessage } from './storage.js';
 
 const get = id => document.getElementById(id);
 const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
@@ -196,6 +197,7 @@ export function createSaveControls({
   more.onclick = () => { if (view) renderPage(view); };
 
   get('save-state').onclick = () => operate(async () => {
+    void requestPersistentStorage();
     try {
       const { active, core } = current();
       const scope = scopeFor(active);
@@ -209,7 +211,8 @@ export function createSaveControls({
       select(scope, entry);
       notice('State saved.', 3000);
     } catch (error) {
-      throw new Error(`Could not save the state. Check browser storage and try again. ${error.message}`);
+      const detail = storageErrorMessage(error, `Check browser storage and try again. ${error.message}`);
+      throw new Error(`Could not save the state. ${detail}`);
     }
   }, { preserveInput: true });
 
@@ -219,10 +222,7 @@ export function createSaveControls({
       await restoreState(entry);
     } catch (error) {
       if (error.name === 'StateUnavailable') select(entry, undefined);
-      const detail = error.name === 'QuotaExceededError'
-        ? 'Browser storage is full. Free up space and retry.'
-        : error.message;
-      throw new Error(`Could not load the state. ${detail}`);
+      throw new Error(`Could not load the state. ${storageErrorMessage(error)}`);
     }
   }, { preserveInput: true });
 

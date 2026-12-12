@@ -106,6 +106,55 @@ async function reopenBattery(page) {
   expect(await ram(page, 0x6000)).toBe(1);
 }
 
+test('persistence is requested once on import or reopen and never blocks saving', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.addInitScript(() => {
+    window.storageCalls = [];
+    navigator.storage.persisted = async () => {
+      storageCalls.push('persisted');
+      return window.permission === 'already persistent';
+    };
+    navigator.storage.persist = async () => {
+      storageCalls.push('persist');
+      if (window.permission === 'rejected') throw new Error('Storage request rejected');
+      if (window.permission === 'pending') return new Promise(() => {});
+      return window.permission === 'granted';
+    };
+  });
+  async function checkSave(expected) {
+    expect(await page.evaluate(() => storageCalls)).toEqual(expected);
+    await save(page);
+    expect(await page.evaluate(() => storageCalls)).toEqual(expected);
+    await expect(page.locator('#warnings')).toBeHidden();
+  }
+
+  const request = ['persisted', 'persist'];
+  await ready(page);
+  expect(await page.evaluate(() => storageCalls)).toEqual([]);
+  await page.evaluate(() => { window.permission = 'denied'; });
+  await insert(page, 'battery.nes', await readFile(diagnostic));
+  await checkSave(request);
+
+  for (const [permission, expected] of [
+    ['granted', request], ['already persistent', ['persisted']], ['rejected', request],
+    ['unavailable', []], ['pending', request],
+  ]) {
+    await page.reload();
+    await expect(button(page, 'Open game')).toBeEnabled();
+    expect(await page.evaluate(() => storageCalls)).toEqual([]);
+    await page.evaluate(permission => {
+      window.permission = permission;
+      if (permission === 'unavailable') navigator.storage.persist = navigator.storage.persisted = undefined;
+    }, permission);
+    await button(page, 'Open game').click();
+    await button(page, 'battery.nes').click();
+    await expect.poll(() => ram(page, 0)).toBe(0xa5);
+    await checkSave(expected);
+  }
+  expect(errors).toEqual([]);
+});
+
 test('loading a state with matching live SRAM persists it without creating a profile', async ({ page }) => {
   await ready(page);
   await openWithUnsavedSram(page);
@@ -356,7 +405,7 @@ test('battery states roll back Save 1 in place, preserve existing profiles and a
     window.failedSramKey = key;
   }, baseKey);
   await button(page, 'Save state').click();
-  await expect(page.locator('#status')).toHaveText(/Could not save the state.*Injected snapshot write failure/);
+  await expect(page.locator('#status')).toHaveText('Could not save the state. Browser storage is full. Free up device storage and retry.');
   picker = await browse(page);
   await expect(states(page)).toHaveCount(1);
   await expect(states(page).first().locator('time')).toHaveAttribute('datetime', originalTime);

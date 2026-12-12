@@ -318,7 +318,7 @@ test.describe('short portrait storage quota', () => {
       await load.tap();
       await expect(status).toHaveText(/Could not load the state/);
       sameLayout(before, await layout(page));
-      await expect(status).toHaveText('Could not load the state. Browser storage is full. Free up space and retry.');
+      await expect(status).toHaveText('Could not load the state. Browser storage is full. Free up device storage and retry.');
       expect(await sram()).toBe(1);
       expect(await storedSram()).toBe(1);
       expect(await canvasImage()).toBe(currentFrame);
