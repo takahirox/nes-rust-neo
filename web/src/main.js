@@ -6,6 +6,7 @@ import { createSaveControls } from './saves.js';
 import { addProfile, hasStates, nativeKey, readProfiles, readState, writeProfiles } from './save-storage.js';
 import {
   BatterySaves, identify, listGames, preferencesKey, remember, remembered, removeGame,
+  requestPersistentStorage, storageAdvice, storageErrorMessage,
 } from './storage.js';
 
 const get = id => document.getElementById(id);
@@ -59,7 +60,7 @@ function warn(category, message) {
   if (message) warnings.set(category, message);
   else warnings.delete(category);
   const diskWarning = active?.diskSave?.failed
-    ? `Could not save disk changes for ${active.name}. Keep this tab open and retry save storage.` : '';
+    ? `Could not save disk changes for ${active.name}. Keep this tab open. ${storageAdvice}` : '';
   const saveWarning = [saves.warning, diskWarning].filter(Boolean).join(' ');
   const parts = [...warnings.values(), saveWarning].filter(Boolean);
   const text = parts.join(' ');
@@ -203,7 +204,7 @@ function storePreferences() {
     localStorage.setItem(preferencesKey, JSON.stringify(prefs));
     warn('preferences', '');
   } catch {
-    warn('preferences', 'Could not save preferences in this browser.');
+    warn('preferences', `Could not save preferences in this browser. ${storageAdvice}`);
   }
 }
 
@@ -272,9 +273,10 @@ async function operate(operation, { message, preserveInput = false } = {}) {
   try {
     await operation();
   } catch (error) {
-    if (message) message.textContent = error.message;
-    else if (gamePicker.matches(':popover-open')) get('library-status').textContent = error.message;
-    else notice(error.message);
+    const detail = storageErrorMessage(error);
+    if (message) message.textContent = detail;
+    else if (gamePicker.matches(':popover-open')) get('library-status').textContent = detail;
+    else notice(detail);
   } finally {
     busy = false;
     syncUI();
@@ -352,6 +354,8 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
   const { name } = record;
   const bytes = new Uint8Array(record.bytes);
   const sides = core.inspect(bytes);
+  // Both local imports and games opened from the library come through here.
+  void requestPersistentStorage();
   const diskBytes = sides ? bytes.subarray(bytes.length - sides * diskSideBytes) : bytes;
   const hash = await identify(diskBytes);
   const id = sides ? `fds-${hash}` : hash;
@@ -409,7 +413,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
     showSaveChoices();
     gamePicker.hidePopover();
     const kind = sides ? 'disk progress' : 'battery save';
-    warn('restore', `Could not restore the ${kind} for ${name}. Existing data is protected. ${error.message}`);
+    warn('restore', `Could not restore the ${kind} for ${name}. Existing data is protected. ${storageErrorMessage(error)}`);
     return;
   }
   if (save?.conflict) {
@@ -447,7 +451,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
       await remember(record);
       await refreshLibrary();
     } catch {
-      warn('library', 'This game could not be remembered. It can still be played.');
+      warn('library', `This game could not be remembered. It can still be played. ${storageAdvice}`);
     }
   }
 }
@@ -694,16 +698,19 @@ biosInput.addEventListener('change', () => {
     if (file.size !== biosSize) throw new Error('The FDS BIOS must be exactly 8192 bytes (8 KiB).');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const request = biosRequest;
+    void requestPersistentStorage();
     try {
       await writeBios(bytes);
       biosRemembered = true;
       syncBios();
       warn('bios', '');
+      if (!request) get('library-status').textContent = 'The FDS BIOS was saved locally.';
     } catch {
-      warn('bios', 'Could not remember the FDS BIOS in this browser.');
+      const message = `Could not remember the FDS BIOS in this browser. ${storageAdvice}`;
+      if (request) warn('bios', message);
+      else get('library-status').textContent = message;
     }
     if (request && request === biosRequest) await insert(request.record, request.rememberImport, undefined, bytes);
-    else if (biosRemembered) get('library-status').textContent = 'The FDS BIOS was saved locally.';
   });
 });
 

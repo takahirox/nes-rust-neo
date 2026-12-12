@@ -270,6 +270,16 @@ test('one picker validates media and manages a local BIOS without disrupting the
   });
   await expect(page.locator('#library-status')).toHaveText('The FDS BIOS was saved locally.');
   expect(await diskStorage(page, 'bios')).toEqual([...replacement]);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (key === 'bios') throw new DOMException('Test quota failure', 'QuotaExceededError');
+      return put.apply(this, arguments);
+    };
+  });
+  await chooseFile(page, 'Replace FDS BIOS…', fixture(bios));
+  await expect(page.locator('#library-status')).toHaveText(/Could not remember.*Free up device storage and retry/);
+  expect(await diskStorage(page, 'bios')).toEqual([...replacement]);
   await button(page, 'Forget FDS BIOS').click();
   await expect(page.locator('#library-status')).toHaveText(/removed/);
   expect(await diskStorage(page, 'bios')).toBeUndefined();
@@ -520,7 +530,7 @@ test('fullscreen disk changes preserve keyboard play and failed saves can be ret
   expect(await peek(page, 0x12)).toBe(0x23);
   const warning = fullscreen.locator('#fullscreen-save-message');
   await expect(warning).toBeInViewport({ ratio: 1 });
-  await expect(warning).toHaveText(/Could not save disk changes.*keep this tab open and retry save storage/i);
+  await expect(warning).toHaveText(/Could not save disk changes.*Keep this tab open.*Free up device storage and retry/);
   expect(await diskStorage(page, id)).toBeUndefined();
   const retry = button(fullscreen, 'Retry save storage');
   await expect(retry).toBeInViewport({ ratio: 1 });
@@ -563,7 +573,7 @@ test.describe('short landscape fullscreen save warning', () => {
     await deliver(page);
 
     const warning = fullscreen.locator('#fullscreen-save-message');
-    await expect(warning).toHaveText(`Could not save disk changes for ${name}. Keep this tab open and retry save storage.`);
+    await expect(warning).toHaveText(`Could not save disk changes for ${name}. Keep this tab open. Free up device storage and retry.`);
     const retry = button(fullscreen, 'Retry save storage');
     const pads = fullscreen.locator('[data-pad]');
     await expect(pads).toHaveCount(8);
@@ -673,7 +683,7 @@ test('a failed disk profile removal preserves the active machine and can be retr
   await page.evaluate(() => { window.failDisk = 'delete'; });
   await button(profiles, 'Remove Save 2').click();
   await acceptRemoval(page);
-  await expect(page.locator('#save-data-message')).toHaveText('Injected disk storage failure');
+  await expect(page.locator('#save-data-message')).toHaveText('Browser storage is full. Free up device storage and retry.');
   await button(profiles, 'Close').click();
   await expect(page.locator('#active-save-name')).toHaveText('Save 2');
   await expect(button(page, 'Play')).toBeEnabled();
