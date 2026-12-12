@@ -2,6 +2,26 @@ export const preferencesKey = 'nes-rust-neo/preferences-v1';
 const savePrefix = 'nes-rust-neo/battery-v1/';
 const draftPrefix = 'nes-rust-neo/battery-draft-v1/';
 
+let persistenceRequested = false;
+
+export async function requestPersistentStorage() {
+  if (persistenceRequested) return;
+  persistenceRequested = true;
+  try {
+    const storage = navigator.storage;
+    if (!storage?.persist || await storage.persisted?.()) return;
+    await storage.persist();
+  } catch {
+    // Permission is optional. Continue using the same local stores.
+  }
+}
+
+export const storageAdvice = 'Free up device storage and retry.';
+
+export function storageErrorMessage(error, fallback = error.message) {
+  return error.name === 'QuotaExceededError' ? `Browser storage is full. ${storageAdvice}` : fallback;
+}
+
 export async function identify(bytes) {
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
@@ -157,7 +177,7 @@ export class BatterySaves {
         return `The battery save for ${session.name} changed in another tab.${tabOnly ? detail : ''} Retry to load the stored version.`;
       }
       if (session.writeFailed || tabOnly) {
-        return `Could not finish saving battery data for ${session.name}.${detail}`;
+        return `Could not finish saving battery data for ${session.name}.${detail} ${storageAdvice}`;
       }
       return '';
     }).filter(Boolean).join(' ');
