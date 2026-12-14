@@ -58,6 +58,7 @@ async function localBios(page) {
 async function remembered(page, name) {
   const pane = await picker(page);
   await button(pane, name).click();
+  await expect(page.locator('#change-cartridge')).toBeEnabled();
 }
 
 async function loaded(page, name) {
@@ -390,6 +391,10 @@ test('a cached release reopens offline with playable NES and FDS games and their
   await context.setOffline(true);
   const response = await page.reload();
   expect(response.fromServiceWorker()).toBe(true);
+  await loaded(page, multi);
+  await booted(page);
+  expect(await peek(page, 0x12)).toBe(0x12);
+  await expect(button(page, 'Load state')).toBeEnabled();
   await remembered(page, nes);
   await loaded(page, nes);
   await waitRam(page, 0, 0xa5);
@@ -485,7 +490,6 @@ test('disk storage failures and concurrent tabs preserve the active game and all
 
   const other = await context.newPage();
   await ready(other);
-  await remembered(other, multi);
   await expect(other.locator('#warnings')).toHaveText(/Close the other tab or open another game there/);
   await expect(other.locator('#inserted')).toHaveText('None');
 
@@ -660,7 +664,7 @@ test('loading a state flushes matching unsaved disk changes before activating it
   await expect(page.locator('#status')).toHaveText('State loaded.');
   await button(page, 'Pause').click();
   await page.reload();
-  await remembered(page, multi);
+  await expect(button(page, 'Play')).toBeEnabled();
   await booted(page);
   expect(await peek(page, 0x12)).toBe(0x12);
   expect(await diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
@@ -683,6 +687,16 @@ test('a failed disk profile removal preserves the active machine and can be retr
   await button(page, 'Pause').click();
   await expect.poll(() => diskStorage(page, key)).toEqual([0x11, 0x23, 0x33]);
   const before = await frame(page);
+
+  await page.reload();
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(page.locator('#inserted')).toHaveText(multi);
+  await expect(page.locator('#active-save-name')).toHaveText('Save 2');
+  await expect(page.getByLabel('Disk side')).toHaveValue('1');
+  await expect(page.locator('#disk-status')).toHaveText('Inserted');
+  expect(await frame(page)).toBe(before);
+  expect(await peek(page, 0x12)).toBe(0x23);
+  await expect(page.locator('#hold-rewind')).toBeDisabled();
 
   await page.locator('#save-data').click();
   await page.evaluate(() => { window.failDisk = 'delete'; });
@@ -993,7 +1007,7 @@ test('FDS rewind commits one disk update and restores the drive only after a suc
   await expect(page.locator('#disk-side')).toHaveValue('0');
   await expect(page.locator('#disk-status')).toHaveText('Inserted');
   expect(await diskStorage(page, id)).toEqual([0x11, 0x22, 0x33]);
-  expect(await page.evaluate(() => window.writes)).toEqual([['data', id], ['data', id]]);
+  expect(await page.evaluate(() => window.writes)).toEqual([['data', id], ['data', id], ['snapshots', 'resume']]);
   expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('profiles-v1')))).toEqual([]);
   await expect(page.locator('#active-save-name')).toHaveText('Save 1');
   await expect(button(page, 'Load state')).toBeDisabled();

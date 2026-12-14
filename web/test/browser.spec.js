@@ -12,7 +12,7 @@ const thirdPressColor = [117, 39, 254];
 
 async function coreReady(page) {
   await page.goto('./');
-  await expect(page.getByRole('button', { name: 'Open game', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^(Open|Change) game$/ })).toBeEnabled();
 }
 
 async function openCartridges(page) {
@@ -507,7 +507,8 @@ test('remembered ROMs, saves per identity, reset, removal and preferences', asyn
   await page.getByRole('button', { name: 'Mute', exact: true }).click();
 
   await page.reload();
-  await expect(page.locator('#inserted')).toHaveText('None');
+  await expect(page.locator('#inserted')).toHaveText('diagnostic.nes');
+  await seeColor(page, pressColor);
   await expect(page.locator('#scale')).toHaveValue('3');
   await expect(page.locator('#display')).toHaveValue('crt');
   await expect(page.getByRole('button', { name: 'Unmute' })).toBeVisible();
@@ -843,8 +844,6 @@ test('closing two queued writers keeps both recovery copies until a version is c
   await coreReady(lockTab);
   await coreReady(reopened);
   for (const reader of [lockTab, reopened]) {
-    await openCartridges(reader);
-    await reader.getByRole('button', { name: 'diagnostic.nes', exact: true }).click();
     await expect(reader.getByRole('group', { name: 'Battery save recovery' })).toBeVisible();
     await expect(reader.getByRole('button', { name: /^Use recovery copy / })).toHaveCount(2);
     await expect(reader.getByRole('button', { name: 'Retry save storage' })).toBeHidden();

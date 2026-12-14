@@ -4,7 +4,10 @@ import { RewindHistory } from './rewind.js';
 import { Sound } from './audio.js';
 import { controls } from './controls.js';
 import { createSaveControls } from './saves.js';
-import { addProfile, hasStates, nativeKey, readProfiles, readState, writeProfiles } from './save-storage.js';
+import {
+  addProfile, hasStates, nativeKey, readCheckpoint, readProfiles, readSession, readState,
+  writeCheckpoint, writeProfiles, writeSession,
+} from './save-storage.js';
 import {
   BatterySaves, identify, listGames, preferencesKey, remember, remembered, removeGame,
   requestPersistentStorage, storageAdvice, storageErrorMessage,
@@ -38,6 +41,7 @@ const warnings = new Map();
 const diskSideBytes = 65_500;
 const maxGameBytes = 16 + 255 * diskSideBytes;
 const frameMs = 1000 / 60.0988;
+const checkpointMs = 5000;
 let core;
 let active;
 let pendingGame;
@@ -52,6 +56,9 @@ let playbackSpeed = 1;
 let previous;
 let budget = 0;
 let lastSave = 0;
+let lastCheckpoint = 0;
+let writingCheckpoint = false;
+let queuedCheckpoint;
 let noticeTimer;
 
 function notice(message, duration) {
@@ -114,7 +121,7 @@ const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockA
 });
 const saveControls = createSaveControls({
   current: () => ({ active, busy: busy || rewind.active, core }), operate, notice, releaseInput: pads.clear,
-  focusSaveControl, restoreState, changeProfile, importProfile, removeProfile,
+  focusSaveControl, restoreState, changeProfile, importProfile, removeProfile, selectionChanged: rememberSession,
 });
 
 function focusSaveControl(control) {
@@ -160,6 +167,86 @@ async function flushSave() {
   if (writing) {
     await writing;
     warn('save', '');
+  }
+}
+
+function rememberSession() {
+  if (!active?.timeline) return;
+  const identity = { game: active.id, profile: active.profile?.id ?? 'game', timeline: active.timeline };
+  try {
+    writeSession({ ...identity, running, target: saveControls.selected(active)?.id });
+    warn('session', '');
+    return identity;
+  } catch (error) {
+    warn('session', storageErrorMessage(error, 'Could not remember this session.'));
+  }
+}
+
+// Capture the bytes and their identity together, before any asynchronous work.
+// While one write is pending, keep only the latest event-driven replacement.
+async function checkpoint() {
+  if (rewind.active) return;
+  lastCheckpoint = performance.now();
+  const identity = rememberSession();
+  if (!identity) return;
+  try {
+    queuedCheckpoint = { ...identity, snapshot: core.snapshot() };
+  } catch {
+    warn('checkpoint', 'Could not capture automatic resume data.');
+    return;
+  }
+  if (writingCheckpoint) return;
+  writingCheckpoint = true;
+  while (queuedCheckpoint) {
+    const next = queuedCheckpoint;
+    queuedCheckpoint = undefined;
+    try {
+      await writeCheckpoint(next);
+      warn('checkpoint', '');
+    } catch (error) {
+      warn('checkpoint', `Could not save automatic resume data. ${storageErrorMessage(error, storageAdvice)}`);
+    }
+  }
+  writingCheckpoint = false;
+}
+
+function startTimeline() {
+  if (!active.remembered) return;
+  // Invalidate the old branch even if the first replacement write fails.
+  active.timeline = crypto.randomUUID();
+  checkpoint();
+}
+
+async function resumeSession(session) {
+  const sameProfile = session.profile === (active.profile?.id ?? 'game');
+  running = session.running;
+  if (sameProfile && session.target) {
+    try {
+      if (!await saveControls.restoreTarget(session.target)) notice('Saved state unavailable. New state selected.');
+    } catch {
+      notice('Could not read the selected state. New state selected.');
+    }
+  }
+  try {
+    const saved = sameProfile && await readCheckpoint();
+    if (saved?.game !== active.id || saved.profile !== session.profile || saved.timeline !== session.timeline ||
+        !(saved.snapshot instanceof Uint8Array) || saved.snapshot.length > core.snapshotLimit()) {
+      throw new Error('Checkpoint unavailable.');
+    }
+    core.prepareSnapshot(saved.snapshot);
+    // The regular open already recovered native saves and acquired the disk
+    // lock. Automatic resume must never write an older snapshot over them.
+    if (active.profile && !sameBytes(nativeBytes(true), nativeBytes())) {
+      throw new Error('Native progress changed.');
+    }
+    activatePrepared();
+    active.timeline = session.timeline;
+    rememberSession();
+  } catch {
+    notice('Could not resume the last checkpoint. Opened the game with available save data.');
+    startTimeline();
+  } finally {
+    core.discard();
   }
 }
 
@@ -242,6 +329,10 @@ async function refreshLibrary() {
       remove.setAttribute('aria-label', `Remove ${name}`);
       remove.onclick = () => operate(async () => {
         await removeGame(id);
+        if (active?.id === id) {
+          active.remembered = false;
+          active.timeline = undefined;
+        }
         await refreshLibrary();
         get('library-status').textContent = `Removed ${name} from this browser’s list.`;
       });
@@ -312,7 +403,7 @@ function showSaveChoices(record, rememberImport, conflict) {
     button.textContent = label;
     button.onclick = () => {
       unlockAudio();
-      operate(() => insert(record, rememberImport, { conflict, raw }));
+      operate(() => insert(record, { rememberImport, selection: { conflict, raw } }));
     };
     options.append(button);
   };
@@ -339,6 +430,7 @@ function selectDisk(side) {
   showDiskState();
   if (enabled()) canvas.focus({ preventScroll: true });
   flushDisk(true);
+  startTimeline();
 }
 
 diskSide.onchange = () => {
@@ -358,7 +450,7 @@ function clearBiosRequest() {
   syncBios();
 }
 
-async function insert(record, rememberImport = false, selection, suppliedBios) {
+async function insert(record, { rememberImport = false, selection, suppliedBios, session } = {}) {
   clearBiosRequest();
   const { name } = record;
   const bytes = new Uint8Array(record.bytes);
@@ -386,7 +478,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
       reason = 'Could not read the remembered FDS BIOS. Choose a local file.';
     }
     if (!bios) {
-      biosRequest = { record, rememberImport };
+      biosRequest = { record, rememberImport, session };
       syncBios();
       if (!gamePicker.matches(':popover-open')) gamePicker.showPopover();
       biosButton.focus({ preventScroll: true });
@@ -418,7 +510,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
   } catch (error) {
     core.discard();
     if (diskSave && diskSave !== previousDisk) await diskSave.close();
-    pendingGame = { record, rememberImport };
+    pendingGame = { record, rememberImport, session };
     showSaveChoices();
     gamePicker.hidePopover();
     const kind = sides ? 'disk progress' : 'battery save';
@@ -462,8 +554,12 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
       await refreshLibrary();
     } catch {
       warn('library', `This game could not be remembered. It can still be played. ${storageAdvice}`);
+      return;
     }
   }
+  active.remembered = true;
+  if (session) await resumeSession(session);
+  else startTimeline();
 }
 
 async function flushRequired() {
@@ -556,6 +652,7 @@ async function changeProfile({ id, duplicate } = {}) {
     }
     Object.assign(active, { profile, save });
     activatePrepared();
+    startTimeline();
     notice(`Restarted with ${profile.name}.`);
   } finally {
     core.discard();
@@ -608,6 +705,7 @@ async function removeProfile(profile, confirmRemoval) {
     if (replacement) {
       Object.assign(active, { profile: replacement, save });
       activatePrepared();
+      startTimeline();
     }
     return true;
   } finally {
@@ -669,6 +767,7 @@ async function finishRewind() {
     if (active.profile) await restoreNativeProgress();
     activatePrepared();
     rewind.finish(true);
+    startTimeline();
     notice('');
   } catch (error) {
     rewind.finish(false);
@@ -690,6 +789,7 @@ async function restoreState(entry) {
     core.prepareSnapshot(await readState(entry));
     if (active.profile) await restoreNativeProgress();
     activatePrepared();
+    startTimeline();
     notice('State loaded.', 3000);
   } finally {
     core.discard();
@@ -728,7 +828,7 @@ picker.addEventListener('change', () => {
   operate(async () => {
     if (file.size > maxGameBytes) throw new Error('Game file exceeds the maximum supported image size.');
     const bytes = await file.arrayBuffer();
-    await insert({ name: file.name, bytes }, true);
+    await insert({ name: file.name, bytes }, { rememberImport: true });
   });
 });
 
@@ -773,7 +873,7 @@ biosInput.addEventListener('change', () => {
       if (request) warn('bios', message);
       else get('library-status').textContent = message;
     }
-    if (request && request === biosRequest) await insert(request.record, request.rememberImport, undefined, bytes);
+    if (request && request === biosRequest) await insert(request.record, { ...request, suppliedBios: bytes });
   });
 });
 
@@ -787,6 +887,7 @@ play.onclick = () => {
   } else {
     flushSave();
   }
+  checkpoint();
   syncUI();
 };
 function restart() {
@@ -799,6 +900,7 @@ function restart() {
     notice('The game stopped on a CPU jam.');
   }
   if (running) canvas.focus({ preventScroll: true });
+  startTimeline();
   syncUI();
 }
 get('reset').onclick = () => {
@@ -821,8 +923,7 @@ get('fullscreen-retry-save').onclick = () => operate(retryActiveSave);
 get('retry-save').onclick = () => {
   if (!pendingGame) return operate(retryActiveSave);
   unlockAudio();
-  const { record, rememberImport } = pendingGame;
-  return operate(() => insert(record, rememberImport));
+  return operate(() => insert(pendingGame.record, pendingGame));
 };
 help.addEventListener('toggle', () => {
   if (help.open) pads.clear();
@@ -904,6 +1005,7 @@ document.addEventListener('fullscreenchange', () => {
 document.addEventListener('visibilitychange', () => {
   clearTransient();
   if (!restoringState && (document.hidden || !busy)) flushSave();
+  if (document.hidden && !restoringState) checkpoint();
   if (document.hidden) sound.suspend().catch(soundError);
   else if (running) sound.resume().catch(soundError);
   syncUI();
@@ -917,7 +1019,10 @@ window.addEventListener('beforeunload', event => {
 });
 window.addEventListener('pagehide', () => {
   clearTransient();
-  if (!restoringState) flushSave();
+  if (!restoringState) {
+    flushSave();
+    checkpoint();
+  }
 });
 
 function animate(now) {
@@ -938,6 +1043,7 @@ function animate(now) {
         running = false;
         clearTransient();
         flushSave();
+        checkpoint();
         notice('The game stopped on a CPU jam.');
         syncUI();
         break;
@@ -954,16 +1060,29 @@ function animate(now) {
       flushSave();
       lastSave = now;
     }
+    if (now - lastCheckpoint >= checkpointMs && !writingCheckpoint) checkpoint();
   }
   requestAnimationFrame(animate);
 }
 
 try {
   core = await loadCore();
-  syncUI();
   notice('');
+  await operate(async () => {
+    await refreshLibrary();
+    let session;
+    try {
+      session = readSession();
+    } catch {
+      notice('Could not read the previous session. Open a game to play.');
+      return;
+    }
+    if (!session) return;
+    const record = await remembered(session.game);
+    if (!record || record.id !== session.game) throw new Error('The last game is missing. Open a game to play.');
+    await insert(record, { session });
+  });
   requestAnimationFrame(animate);
-  await refreshLibrary();
 } catch (error) {
   notice(`Could not start the emulator. ${error.message}`);
 }

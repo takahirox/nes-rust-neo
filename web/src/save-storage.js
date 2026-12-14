@@ -1,4 +1,5 @@
 const profilePrefix = 'nes-rust-neo/profiles-v1/';
+const sessionKey = 'nes-rust-neo/session-v1';
 export const defaultProfile = 'save-1';
 const profileId = /^(?:save-1|[a-f0-9-]{36})$/;
 
@@ -30,6 +31,18 @@ export function addProfile(catalog) {
   };
   catalog.profiles.push(profile);
   return profile;
+}
+
+export function readSession() {
+  const session = JSON.parse(localStorage.getItem(sessionKey));
+  if (session === null) return;
+  if (typeof session.game !== 'string' || typeof session.timeline !== 'string' ||
+      typeof session.running !== 'boolean') throw new Error('Invalid session.');
+  return session;
+}
+
+export function writeSession(session) {
+  localStorage.setItem(sessionKey, JSON.stringify(session));
 }
 
 // Keep screenshot metadata separate from payloads and use a common transaction
@@ -103,6 +116,35 @@ export function hasStates(scope) {
   return transaction('entries', 'readonly', tx => {
     const request = tx.objectStore('entries').index('timeline').getKey(scopeRange(scope));
     return () => request.result !== undefined;
+  });
+}
+
+// Manual snapshots always use array keys. This single string key has no
+// history entry, and a failed replacement leaves the previous value intact.
+export function writeCheckpoint(checkpoint) {
+  return transaction('snapshots', 'readwrite', tx => {
+    tx.objectStore('snapshots').put(checkpoint, 'resume');
+    tx.commit?.();
+  });
+}
+
+export function readCheckpoint() {
+  return transaction('snapshots', 'readonly', tx => {
+    const request = tx.objectStore('snapshots').get('resume');
+    return () => request.result;
+  });
+}
+
+export function readTarget({ game, profile }, id) {
+  return transaction(['entries', 'snapshots'], 'readonly', tx => {
+    const key = [game, profile, id];
+    const entry = tx.objectStore('entries').get(key);
+    const payload = tx.objectStore('snapshots').getKey(key);
+    return () => {
+      const target = entry.result;
+      if (payload.result !== undefined && target?.id === id && target.game === game &&
+          target.profile === profile && Number.isFinite(new Date(target.time).getTime())) return target;
+    };
   });
 }
 
