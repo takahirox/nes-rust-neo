@@ -1,6 +1,6 @@
 import { loadCore } from './wasm.js';
 import { biosSize, DiskSave, forgetBios, readBios, writeBios } from './disk-storage.js';
-import { RewindHistory } from './rewind.js';
+import { frameMs, RewindHistory, rewindSpeed } from './rewind.js';
 import { Sound } from './audio.js';
 import { controls } from './controls.js';
 import { createSaveControls } from './saves.js';
@@ -38,10 +38,12 @@ const prefs = { scale: '3', display: 'crt', volume: 100, muted: false, speed: Nu
 const sound = new Sound();
 const saves = new BatterySaves();
 const warnings = new Map();
+const checkpointMs = 5000;
 const diskSideBytes = 65_500;
 const maxGameBytes = 16 + 255 * diskSideBytes;
-const frameMs = 1000 / 60.0988;
-const checkpointMs = 5000;
+const maxFastFrames = 8;
+// One animation callback, with room for ~800 mono samples per NTSC frame.
+const audioBatch = new Float32Array(maxFastFrames * 1024);
 let core;
 let active;
 let pendingGame;
@@ -109,10 +111,12 @@ function updateSpeed(held = speedHeld) {
   speedHeld = held;
   const modified = held && !rewind.active;
   const speed = modified ? prefs.speed : 1;
-  if (speed !== playbackSpeed) resetPacing();
+  if (speed !== playbackSpeed) {
+    resetPacing();
+    if (!rewind.active) sound.clear();
+  }
   playbackSpeed = speed;
   speedButton.toggleAttribute('data-active', modified);
-  sound.setSuppressed(modified || rewind.active);
 }
 
 const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedSelect, {
@@ -732,19 +736,22 @@ async function restoreNativeProgress() {
 }
 
 function previewRewind(now) {
-  const bytes = rewind.step(now);
-  if (!bytes) return;
+  const preview = rewind.step(now);
+  if (!preview) return;
   try {
-    core.prepareSnapshot(bytes);
+    core.prepareSnapshot(preview.bytes);
     core.draw(context, image, true);
   } catch (error) {
     core.discard();
-    rewind = new RewindHistory();
+    sound.clear();
+    rewind.finish(false);
     core.draw(context, image);
     updateSpeed();
     syncUI();
     notice(`Could not rewind. ${error.message}`);
+    return;
   }
+  sound.queue(preview.samples, rewindSpeed);
 }
 
 function holdRewind(held) {
@@ -753,6 +760,7 @@ function holdRewind(held) {
     return;
   }
   if (gamePicker.matches(':popover-open') || help.open || saveControls.dialogOpen()) return;
+  sound.clear();
   resetPacing();
   previewRewind(performance.now());
   updateSpeed();
@@ -761,6 +769,7 @@ function holdRewind(held) {
 
 async function finishRewind() {
   // Keep the live machine and its future intact until the native write succeeds.
+  sound.clear();
   restoringState = true;
   syncUI();
   try {
@@ -1030,12 +1039,22 @@ function animate(now) {
   if (rewind.active) {
     if (!restoringState) previewRewind(now);
   } else if (enabled()) {
+    let rate = playbackSpeed;
     if (previous !== undefined) {
-      const maxFrames = playbackSpeed > 1 ? 8 : 5;
-      budget = Math.min(maxFrames, budget + (now - previous) / frameMs * playbackSpeed);
+      const maxFrames = playbackSpeed > 1 ? maxFastFrames : 5;
+      const elapsed = now - previous;
+      const due = elapsed / frameMs * playbackSpeed;
+      // Cap new work without losing the previous fractional frame at 8×.
+      budget += Math.min(maxFrames, due);
+      // If fast-forward hits the frame cap, play what actually ran over
+      // the callback interval. Allow for normal animation clock jitter.
+      if (playbackSpeed > 1 && due > maxFrames + .1) {
+        rate = maxFrames * frameMs / Math.min(elapsed, 100);
+      }
     }
     previous = now;
     const hadHistory = rewind.available;
+    let sampleCount = 0;
     let drew = false;
     while (budget >= 1) {
       budget--;
@@ -1048,11 +1067,16 @@ function animate(now) {
         syncUI();
         break;
       }
-      if (playbackSpeed === 1) sound.queue(core.audio());
-      rewind.captureFrame(core);
+      const samples = core.audio();
+      audioBatch.set(samples, sampleCount);
+      sampleCount += samples.length;
+      rewind.captureFrame(core, samples);
       drew = true;
     }
-    if (drew) core.draw(context, image);
+    if (drew && running) {
+      sound.queue(audioBatch.subarray(0, sampleCount), rate);
+      core.draw(context, image);
+    }
     if (rewind.available !== hadHistory) syncUI();
     showDiskState();
     flushDisk();
