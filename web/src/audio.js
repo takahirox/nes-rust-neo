@@ -1,3 +1,6 @@
+const sampleRate = 48000;
+const maxLead = .10;
+
 export class Sound {
   #context;
   #gain;
@@ -5,27 +8,14 @@ export class Sound {
   #sources = new Set();
   #volume = 1;
   #muted = false;
-  #suppressed = false;
 
-  get muted() { return this.#muted; }
   get active() { return this.#context?.state === 'running'; }
 
   settings(volume, muted) {
     this.#volume = volume;
     this.#muted = muted;
-    this.#updateGain();
+    if (this.#gain) this.#gain.gain.value = muted ? 0 : volume;
     if (muted) this.clear();
-  }
-
-  setSuppressed(suppressed) {
-    if (this.#suppressed === suppressed) return;
-    this.#suppressed = suppressed;
-    this.#updateGain();
-    this.clear();
-  }
-
-  #updateGain() {
-    if (this.#gain) this.#gain.gain.value = this.#muted || this.#suppressed ? 0 : this.#volume;
   }
 
   async unlock() {
@@ -53,20 +43,25 @@ export class Sound {
     this.#next = 0;
   }
 
-  queue(samples) {
+  queue(samples, rate = 1) {
     const context = this.#context;
-    if (!this.active || this.#muted || this.#suppressed || !samples.length) return;
+    if (!this.active || this.#muted || !samples.length) return;
     const now = context.currentTime;
-    if (this.#next > now + .10) return;
-    if (this.#next < now) this.#next = now + .025;
-    const buffer = context.createBuffer(1, samples.length, 48000);
+    if (this.#next > now + maxLead) return;
+    if (this.#next <= now) this.#next = now + .025;
+    // A stalled animation callback can deliver several slow-motion frames.
+    // Keep only the most recent 100 ms of such a batch.
+    const limit = Math.round(sampleRate * rate * maxLead);
+    if (samples.length > limit) samples = samples.subarray(-limit);
+    const buffer = context.createBuffer(1, samples.length, sampleRate);
     buffer.copyToChannel(samples, 0);
     const source = context.createBufferSource();
     source.buffer = buffer;
+    source.playbackRate.value = rate;
     source.connect(this.#gain);
     source.onended = () => { this.#sources.delete(source); source.disconnect(); };
     this.#sources.add(source);
     source.start(this.#next);
-    this.#next += buffer.duration;
+    this.#next += buffer.duration / rate;
   }
 }

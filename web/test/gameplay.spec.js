@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { RewindHistory } from '../src/rewind.js';
+import { RewindHistory, rewindSpeed } from '../src/rewind.js';
 import { frames, replays } from '../../tests/roms/replay.mjs';
 
 const fixtures = new URL('../../tests/generated/', import.meta.url);
@@ -15,11 +15,12 @@ test('rewind evicts by byte size, limits preview work and skips oversized disks'
     snapshotLimit: () => 4 * mib,
     snapshot: () => ({ id: ++captures, byteLength: (captures % 2 ? 4 : 2) * mib }),
   };
-  for (let i = 0; i < 24 * 8 + 1; i++) history.captureFrame(core);
+  const samples = new Float32Array(800);
+  for (let i = 0; i < 24 * 8 + 1; i++) history.captureFrame(core, samples);
   expect(captures).toBe(24);
-  // The last 21 entries use 62 MiB. Keeping one more would take 66 MiB.
+  // The last 21 snapshots use 62 MiB before audio. Another would take 66 MiB.
   for (let i = 0; i < 21; i++) {
-    expect(history.step(i * 1000).id).toBe(24 - i);
+    expect(history.step(i * 1000).bytes.id).toBe(24 - i);
     expect(history.step(i * 1000 + 1)).toBeUndefined();
   }
   expect(history.step(22000)).toBeUndefined();
@@ -29,17 +30,85 @@ test('rewind evicts by byte size, limits preview work and skips oversized disks'
 
   const oversized = new RewindHistory();
   core.snapshotLimit = () => 10 * mib;
-  for (let i = 0; i < 80; i++) oversized.captureFrame(core);
+  for (let i = 0; i < 80; i++) oversized.captureFrame(core, samples);
   expect(captures).toBe(24);
   expect(oversized.available).toBe(false);
 });
 
-test('momentary speed scales the production NES and FDS frame budget', async ({ page }) => {
+test('partial PCM shares the snapshot budget and branches only on successful rewind', () => {
+  const history = new RewindHistory();
+  let id = 0;
+  // Sixteen states and fifteen complete audio intervals fit exactly.
+  const core = {
+    snapshotLimit: () => 4 * 1024 * 1024,
+    snapshot: () => ({ id: ++id, byteLength: 4 * 1024 * 1024 - 30 }),
+  };
+  const pcm = new Float32Array(2);
+  function capture(i) {
+    pcm.set([i / 32767, -i / 32767]);
+    history.captureFrame(core, pcm);
+  }
+  function preview(now, expectedId, frames) {
+    const { bytes, samples } = history.step(now);
+    expect(bytes.id).toBe(expectedId);
+    expect(Array.from(samples, value => Math.round(value * 32767)))
+      .toEqual(frames.flatMap(i => [-i, i]));
+  }
+  for (let i = 1; i <= 128; i++) capture(i);
+  for (let i = 0; i < 15; i++) expect(history.step(i * 60).bytes.id).toBe(15 - i);
+  expect(history.step(900)).toBeUndefined();
+  history.finish(false);
+
+  for (let i = 129; i <= 132; i++) capture(i);
+  pcm.fill(0); // Simulate reuse of the Wasm buffer.
+  preview(0, 16, [132, 131, 130, 129]);
+  expect(history.step(29)).toBeUndefined();
+  preview(30, 15, [128, 127, 126, 125, 124, 123, 122, 121]);
+  expect(history.step(89)).toBeUndefined();
+  preview(90, 14, [120, 119, 118, 117, 116, 115, 114, 113]);
+  history.finish(false);
+  preview(0, 16, [132, 131, 130, 129]);
+  history.step(30);
+  history.finish(true);
+  capture(500);
+  preview(0, 15, [500]);
+  for (let i = 1; i <= 13; i++) expect(history.step(i * 60).bytes.id).toBe(15 - i);
+  // Even the partial capture evicted state 1 and its sound.
+  expect(history.step(1000)).toBeUndefined();
+  history.finish(true);
+  expect(history.available).toBe(false);
+});
+
+test('momentary speed scales production frames and schedules bounded game audio', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
   await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
   await page.addInitScript(() => {
     const instantiate = WebAssembly.instantiate;
     window.frameCalls = 0;
+    // Run the audio clock in lockstep with Playwright's animation clock.
+    window.scheduled = [];
+    window.AudioContext = class {
+      state = 'running';
+      get currentTime() { return performance.now() / 1000; }
+      resume() {}
+      createGain() { return { gain: {}, connect() {} }; }
+      createBuffer(channels, length, sampleRate) {
+        return new AudioBuffer({ numberOfChannels: channels, length, sampleRate });
+      }
+      createBufferSource() {
+        const context = this;
+        return {
+          playbackRate: {}, connect() {},
+          stop() { this.block.stopped = true; },
+          start(time) {
+            const peak = this.buffer.getChannelData(0).reduce((max, v) => Math.max(max, Math.abs(v)), 0);
+            this.block = { time, now: context.currentTime, rate: this.playbackRate.value,
+              duration: this.buffer.duration, peak };
+            window.scheduled.push(this.block);
+          },
+        };
+      }
+    };
     WebAssembly.instantiate = async (...args) => {
       const result = await instantiate(...args);
       const api = result.instance.exports;
@@ -71,30 +140,58 @@ test('momentary speed scales the production NES and FDS frame budget', async ({ 
     return await page.evaluate(() => window.frameCalls) - before;
   }
 
-  async function expectRate(framesPerSecond) {
+  async function expectRate(speed, checkAudio = true) {
+    await page.evaluate(() => { window.scheduled = []; });
     const actual = await advance(1000);
     // The transition resets the clock at the next animation callback.
-    expect(actual).toBeGreaterThanOrEqual(framesPerSecond - 6);
-    expect(actual).toBeLessThanOrEqual(framesPerSecond + 2);
+    expect(actual).toBeGreaterThanOrEqual(Math.floor(60 * speed * .96));
+    expect(actual).toBeLessThanOrEqual(60 * speed + 2);
+    if (!checkAudio) return;
+    const audio = await page.evaluate(() => window.scheduled);
+    expect(audio.length).toBeLessThanOrEqual(63);
+    expect(audio.some(block => block.peak > .02)).toBe(true);
+    expect(audio.every(block => block.rate === speed && block.time - block.now <= .101)).toBe(true);
+    const gaps = audio.slice(1).map(({ time }, i) => time - audio[i].time - audio[i].duration / speed);
+    expect(gaps.filter(gap => Math.abs(gap) > .00001), `${speed}×, ${actual} frames`).toEqual([]);
+    expect(audio.reduce((t, block) => t + block.duration / speed, 0)).toBeGreaterThan(.9);
   }
 
   await open('diagnostic.nes');
-  for (const [value, rate] of [['0.5', 30], ['2', 120], ['4', 240]]) {
-    await multiplier.selectOption(value);
-    await expectRate(60);
+  await page.keyboard.press('x');
+  await expectRate(1);
+  for (const rate of [.25, .5, .75, 1.5, 2, 3, 4, 8]) {
+    await multiplier.selectOption(String(rate));
     await page.keyboard.down('f');
     await expectRate(rate);
     await page.keyboard.up('f');
-    await expectRate(60);
+    await expectRate(1);
   }
 
-  await multiplier.selectOption('8');
   await page.keyboard.down('f');
   expect(await advance(16)).toBe(0);
+  await advance(16);
+  expect(await advance(32, true)).toBe(8);
+  const [before, capped] = await page.evaluate(() => window.scheduled.slice(-2));
+  expect(capped.duration / capped.rate).toBeCloseTo(capped.now - before.now, 4);
   expect(await advance(5000, true)).toBe(8);
+  await page.locator('#mute').evaluate(button => button.click());
+  expect(await page.evaluate(() => window.scheduled.at(-1).stopped)).toBe(true);
+  await page.evaluate(() => { window.scheduled = []; });
+  await advance(500);
+  await page.keyboard.down('r');
+  await advance(128);
+  expect(await page.evaluate(() => window.scheduled)).toEqual([]);
+  await page.locator('#mute').evaluate(button => button.click());
+  await advance(128);
+  const reverse = await page.evaluate(() => window.scheduled);
+  expect(reverse.some(block => block.rate === rewindSpeed && block.peak > .02)).toBe(true);
+  await page.keyboard.up('r');
+  expect(await page.evaluate(() => window.scheduled.at(-1).stopped)).toBe(true);
+  await expect(page.locator('#play')).toBeEnabled();
+  await expectRate(8);
   await page.keyboard.up('f');
   expect(await advance(16)).toBe(0);
-  await expectRate(60);
+  await expectRate(1);
 
   await page.locator('#bios').setInputFiles(fileURLToPath(new URL('fds-bios.rom', fixtures)));
   await expect(page.locator('#forget-bios')).not.toHaveAttribute('hidden');
@@ -102,9 +199,9 @@ test('momentary speed scales the production NES and FDS frame budget', async ({ 
   await expect(page.locator('#disk-controls')).toBeVisible();
   await multiplier.selectOption('0.5');
   await page.keyboard.down('f');
-  await expectRate(30);
+  await expectRate(.5, false);
   await page.keyboard.up('f');
-  await expectRate(60);
+  await expectRate(1, false);
 
   await page.reload();
   await expect(multiplier).toHaveValue('0.5');
