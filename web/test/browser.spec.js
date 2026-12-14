@@ -110,7 +110,11 @@ async function instrumentDevices(page) {
         const source = super.createBufferSource();
         const start = source.start.bind(source);
         const stop = source.stop.bind(source);
-        source.start = (...args) => { window.audioProbe.starts++; return start(...args); };
+        source.start = (...args) => {
+          window.audioProbe.starts++;
+          window.audioProbe.rate = source.playbackRate.value;
+          return start(...args);
+        };
         source.stop = (...args) => { window.audioProbe.stops++; return stop(...args); };
         return source;
       }
@@ -284,13 +288,13 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   await page.mouse.down();
   await held();
-  expect(await gain()).toBe(0);
+  expect(await gain()).toBeCloseTo(.23);
   expect(await stopped()).toBeGreaterThan(stopsBefore);
-  const startsDuringHold = await page.evaluate(() => window.audioProbe.starts);
+  await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(3);
   await expect(page.locator('#volume')).toHaveValue('23');
   await key(page, 'x', pressColor);
   await page.keyboard.down('f');
-  expect(await page.evaluate(() => window.audioProbe.starts)).toBe(startsDuringHold);
+  await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
   await page.mouse.move(0, 0);
   await page.mouse.up();
   await held();
@@ -299,6 +303,7 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await held();
   await page.evaluate(() => window.setGamepadConnected(false));
   await released();
+  await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(1);
   expect(await gain()).toBeCloseTo(.23);
   await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
 
@@ -314,6 +319,7 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   await page.keyboard.up('f');
   expect(await gain()).toBe(0);
   await expect(page.locator('#mute')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#mute').click();
 
   await shoulder(false);
   await page.evaluate(() => window.setGamepadConnected(true));
@@ -341,15 +347,19 @@ test('speed holds coexist with gameplay and restore audio and input on release',
   for (const control of ['reset', 'load-state']) {
     await shoulder(true);
     await held();
+    await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(4);
     await page.locator('#' + control).click();
     await expect(speed).toBeEnabled();
     await released();
+    await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(1);
     await shoulder(false);
   }
   await shoulder(true);
   await held();
+  await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(4);
   await choose(page, 'diagnostic-alternate');
   await released();
+  await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBe(1);
   await shoulder(false);
 
   await page.locator('#fullscreen').click();
@@ -997,7 +1007,9 @@ test('rewind shows the NES palette history and branches from the displayed SRAM 
     expect(await color(page)).not.toEqual(thirdPressColor);
   }
   expect(await color(page)).toEqual(originalColor);
+  const startsAtOldest = await page.evaluate(() => window.audioProbe.starts);
   await page.clock.runFor(2000);
+  expect(await page.evaluate(() => window.audioProbe.starts)).toBe(startsAtOldest);
   await expect(rewind).toHaveAttribute('data-active', '');
   expect(await color(page)).toEqual(originalColor);
   await page.keyboard.up('r');
@@ -1022,13 +1034,16 @@ test('rewind releases mouse and shoulder holds, clears on blur and restores audi
   const gain = () => page.evaluate(() => window.audioProbe.gain.gain.value);
   await page.locator('#volume').fill('37');
   await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
+  await page.waitForFunction(() => window.audioProbe.starts > 50);
   await expect(rewind).toBeEnabled();
   await rewind.hover();
   const stops = await page.evaluate(() => window.audioProbe.stops);
   await page.mouse.down();
   await expect(rewind).toHaveAttribute('data-active', '');
-  expect(await gain()).toBe(0);
+  expect(await gain()).toBeCloseTo(.37);
   expect(await page.evaluate(() => window.audioProbe.stops)).toBeGreaterThan(stops);
+  await expect.poll(() => page.evaluate(() => window.audioProbe.rate)).toBeCloseTo(2.22, 2);
+  await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
   await page.evaluate(() => { window.gamepadButtons[4].pressed = true; });
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   await page.mouse.move(0, 0);

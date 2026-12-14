@@ -972,8 +972,13 @@ test('FDS rewind commits one disk update and restores the drive only after a suc
     };
   });
   for (const fail of [true, false]) {
-    await page.evaluate(fail => { window.failDisk = fail ? 'put' : null; }, fail);
+    await page.evaluate(fail => {
+      window.failDisk = fail ? 'put' : null;
+      window.outputPeak = 0;
+    }, fail);
     await page.keyboard.down('r');
+    // Forward play is paused, so only the recorded disk audio can reach the graph.
+    await expect.poll(() => page.evaluate(() => window.outputPeak)).toBeGreaterThan(.02);
     await page.waitForFunction(() => {
       const core = window.emulator;
       const address = core.candidate_save_ptr();
