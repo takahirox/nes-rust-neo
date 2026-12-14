@@ -52,6 +52,10 @@ Disk games start with the first side inserted. Select **Disk side** to change si
 
 ## Save and resume
 
+Reopening the player in the same browser or installed app automatically resumes the last game in **My games**, including its save profile, selected manual state (or **New state**) and Play/Pause setting. Sound may need a key press or tap. The player keeps one separate checkpoint, updated about every five seconds during play, on session changes and when leaving the page if possible. Automatic resume never loads or overwrites a manual state.
+
+An abrupt shutdown can lose recent play. If the checkpoint is incompatible or native progress has changed, the game opens with the available native save. Removed games stay removed. For FDS, keep the original BIOS available locally.
+
 The same save controls are available along the bottom of the fullscreen player. The browser or operating system may leave fullscreen when it opens a native file picker.
 
 - Open **Save state ▾** to choose **New state** or a timestamped screenshot. **Save** captures the machine and overwrites the selected entry on subsequent saves. **Load** explicitly restores the target and keeps your Play or Pause setting. The picker also offers **Remove**, **Export** and **Import state**. An import creates a separate entry.

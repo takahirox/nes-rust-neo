@@ -69,8 +69,36 @@ history and no Save data selector.
 IndexedDB stores previews and timestamps separately from the snapshot bytes.
 An overwrite uses the same entry ID and commits both parts in one transaction.
 History reads are paged. State export can be imported into another profile
-with the same media and BIOS. The selected target is remembered per game and
-profile while the page stays open.
+with the same media and BIOS. The player remembers targets per game and profile
+while open and restores the last session’s selection at startup. A missing
+target falls back to **New state**.
+
+### Automatic resume
+
+The browser and installed player reopen the last successfully remembered
+game from the local library. Local storage records the game and profile IDs,
+Play/Pause intent, manual target ID (if any) and a timeline ID. Changing a
+selection while paused updates this record immediately. The IndexedDB
+`snapshots` store uses one string key, `resume`, for a matching machine
+snapshot. Manual states use array keys. Automatic resume has no history
+entry and never loads or overwrites the selected manual state.
+
+During play the player replaces this checkpoint about every five seconds.
+It also captures on pause, play, game or profile changes, reset, disk changes,
+manual load and completed rewind. Only one write runs at a time. A failed
+transaction leaves the prior checkpoint intact. A new timeline ID prevents
+resuming a discarded branch while its replacement is pending. Background
+and page-exit writes are best effort. A browser can terminate the page
+without completing them, so recent play can be lost.
+
+Startup first opens the remembered media and native save through the normal
+BIOS, lock and recovery checks. The player activates a compatible checkpoint
+only when the identities match and its SRAM or disk delta agrees with the
+loaded native progress. Otherwise it keeps the normally opened game. Rewind
+history, queued audio, held input, temporary speed and fullscreen start fresh.
+Sound may require a user gesture.
+
+### Manual saves and recovery
 
 Loading a state replaces the selected profile’s battery-backed SRAM or FDS
 disk changes with the progress captured in the state. Loading an older state
