@@ -3,19 +3,13 @@ const keys = new Map([
   ['ArrowUp', 16], ['ArrowDown', 32], ['ArrowLeft', 64], ['ArrowRight', 128],
 ]);
 
-export function controls(panel, canvas, enabled, gesture, speedButton, speedSelect, onSpeedChange) {
+export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
   const keyboard = new Set();
   const pointers = new Map();
   const keyboardButtons = new Set();
   const buttons = [...panel.querySelectorAll('[data-pad]')];
   const dpad = panel.querySelector('#dpad');
   const blockedPads = new Set();
-  const speedKeys = new Set();
-  const speedPointers = new Set();
-  let speedEnabled = false;
-  let speedPad;
-  let blockedShoulder;
-
   const standard = pad => pad?.mapping === 'standard';
 
   function connectedPads() {
@@ -23,22 +17,94 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
     catch { return []; }
   }
 
-  function updateSpeed() {
-    onSpeedChange(speedEnabled && (speedKeys.size > 0 || speedPointers.size > 0 || speedPad !== undefined));
-  }
-
   function focusGameFromSpeedSelect() {
     if (document.activeElement === speedSelect) canvas.focus({ preventScroll: true });
   }
 
-  function clearSpeed(firstPad) {
-    speedKeys.clear();
-    speedPointers.clear();
-    speedPad = undefined;
-    // Held shoulders must be released before they can activate speed again.
-    blockedShoulder = firstPad?.buttons[5]?.pressed ? firstPad.index : undefined;
-    updateSpeed();
+  // Each modifier stays held until its last input source releases it.
+  function hold({ button, code, shoulder, change }) {
+    const heldKeys = new Set();
+    const heldPointers = new Set();
+    let padIndex;
+    let blocked;
+    let active = false;
+
+    function update() {
+      const held = heldKeys.size > 0 || heldPointers.size > 0 || padIndex !== undefined;
+      if (active === held) return;
+      active = held;
+      if (held) focusGameFromSpeedSelect();
+      change(held);
+    }
+
+    function clear(pad) {
+      heldKeys.clear();
+      heldPointers.clear();
+      padIndex = undefined;
+      blocked = pad?.buttons[shoulder]?.pressed ? pad.index : undefined;
+      update();
+    }
+
+    button.addEventListener('contextmenu', event => event.preventDefault());
+    button.addEventListener('pointerdown', event => {
+      if (button.disabled || !capture(button, event)) return;
+      heldPointers.add(event.pointerId);
+      update();
+      gesture();
+    });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      button.addEventListener(type, event => {
+        if (heldPointers.delete(event.pointerId)) update();
+      });
+    }
+    button.addEventListener('blur', () => {
+      heldKeys.delete('Enter');
+      heldKeys.delete('Space');
+      update();
+    });
+
+    return {
+      clear,
+      setEnabled(value) {
+        if (button.disabled === !value) return;
+        button.disabled = !value;
+        clear(Array.from(connectedPads()).find(standard));
+      },
+      keydown(event, select) {
+        if (button.disabled) return false;
+        const shortcut = event.code === code && (!select || select === speedSelect);
+        const focused = event.target === button && (event.code === 'Space' || event.code === 'Enter');
+        if (!shortcut && !focused) return false;
+        event.preventDefault();
+        if (!event.repeat) {
+          heldKeys.add(event.code);
+          update();
+          gesture();
+        }
+        return true;
+      },
+      keyup(key) {
+        if (heldKeys.delete(key)) update();
+      },
+      disconnect(index) {
+        if (blocked === index) blocked = undefined;
+        if (padIndex === index) {
+          padIndex = undefined;
+          update();
+        }
+      },
+      sample(pad) {
+        if (button.disabled) return;
+        const pressed = pad?.buttons[shoulder]?.pressed;
+        if (!pressed || blocked !== pad.index) blocked = undefined;
+        padIndex = pressed && blocked === undefined ? pad.index : undefined;
+        update();
+      },
+    };
   }
+  const speedHold = hold(speed);
+  const rewindHold = hold(rewind);
+  const modifiers = [speedHold, rewindHold];
 
   function clear() {
     keyboard.clear();
@@ -48,36 +114,22 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
     for (const pad of pads) {
       if (pad) blockedPads.add(pad.index);
     }
-    clearSpeed(pads.find(standard));
+    for (const modifier of modifiers) modifier.clear(pads.find(standard));
     for (const button of buttons) button.removeAttribute('data-active');
   }
   window.addEventListener('blur', clear);
   window.addEventListener('gamepaddisconnected', event => {
     const { index } = event.gamepad;
     blockedPads.delete(index);
-    if (blockedShoulder === index) blockedShoulder = undefined;
-    if (speedPad === index) {
-      speedPad = undefined;
-      updateSpeed();
-    }
+    for (const modifier of modifiers) modifier.disconnect(index);
   });
   window.addEventListener('keydown', event => {
     const { code, target } = event;
-    if (!enabled() || event.ctrlKey || event.altKey || event.metaKey ||
+    if (event.ctrlKey || event.altKey || event.metaKey ||
         target.closest?.('input, dialog, #help, #cartridge-picker')) return;
     const select = target.closest?.('select');
-    if ((code === 'KeyF' && (!select || select === speedSelect)) ||
-        (target === speedButton && (code === 'Space' || code === 'Enter'))) {
-      event.preventDefault();
-      if (!event.repeat) {
-        focusGameFromSpeedSelect();
-        speedKeys.add(code);
-        updateSpeed();
-        gesture();
-      }
-      return;
-    }
-    if (select || (code === 'Enter' && target.closest?.('button'))) return;
+    if (modifiers.some(modifier => modifier.keydown(event, select))) return;
+    if (!enabled() || select || (code === 'Enter' && target.closest?.('button'))) return;
     if (keys.has(code)) {
       event.preventDefault();
       keyboard.add(code);
@@ -86,12 +138,7 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
   });
   window.addEventListener('keyup', event => {
     keyboard.delete(event.code);
-    if (speedKeys.delete(event.code)) updateSpeed();
-  });
-  speedButton.addEventListener('blur', () => {
-    speedKeys.delete('Enter');
-    speedKeys.delete('Space');
-    updateSpeed();
+    for (const modifier of modifiers) modifier.keyup(event.code);
   });
 
   function direction(event) {
@@ -102,32 +149,20 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
     return (x < 1 / 3 ? 64 : x > 2 / 3 ? 128 : 0) | (y < 1 / 3 ? 16 : y > 2 / 3 ? 32 : 0);
   }
   function capture(target, event) {
-    if (!enabled() || event.button !== 0) return false;
+    if (event.button !== 0) return false;
     event.preventDefault();
     target.setPointerCapture(event.pointerId);
     return true;
   }
   function start(target, event, mask) {
-    if (!capture(target, event)) return;
+    if (!enabled() || !capture(target, event)) return;
     pointers.set(event.pointerId, mask);
     gesture();
   }
   function release(event) { pointers.delete(event.pointerId); }
-  function releaseSpeed(event) {
-    if (speedPointers.delete(event.pointerId)) updateSpeed();
-  }
-  speedButton.addEventListener('contextmenu', event => event.preventDefault());
-  speedButton.addEventListener('pointerdown', event => {
-    if (!capture(speedButton, event)) return;
-    focusGameFromSpeedSelect();
-    speedPointers.add(event.pointerId);
-    updateSpeed();
-    gesture();
-  });
   panel.addEventListener('contextmenu', event => event.preventDefault());
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     panel.addEventListener(type, release);
-    speedButton.addEventListener(type, releaseSpeed);
   }
   dpad.addEventListener('pointerdown', event => start(dpad, event, direction(event)));
   dpad.addEventListener('pointermove', event => {
@@ -170,12 +205,9 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
 
   return {
     clear,
-    setEnabled(value) {
-      if (speedEnabled !== value) {
-        speedEnabled = value;
-        clearSpeed(Array.from(connectedPads()).find(standard));
-      }
-      speedButton.disabled = !value;
+    setEnabled(value, canRewind) {
+      speedHold.setEnabled(value);
+      rewindHold.setEnabled(canRewind);
       for (const button of buttons) button.disabled = !value;
     },
     sample() {
@@ -184,12 +216,8 @@ export function controls(panel, canvas, enabled, gesture, speedButton, speedSele
       for (const mask of pointers.values()) local |= mask;
       for (const mask of keyboardButtons) local |= mask;
       const [firstPad, secondPad] = Array.from(connectedPads()).filter(standard);
-      const shoulder = firstPad?.buttons[5]?.pressed;
-      if (!shoulder || blockedShoulder !== firstPad.index) blockedShoulder = undefined;
-      const previousSpeedPad = speedPad;
-      speedPad = shoulder && blockedShoulder === undefined ? firstPad.index : undefined;
-      if (speedPad !== undefined && speedPad !== previousSpeedPad) focusGameFromSpeedSelect();
-      updateSpeed();
+      for (const modifier of modifiers) modifier.sample(firstPad);
+      if (!enabled()) return;
       const first = clean(local | (firstPad ? gamepad(firstPad) : 0));
       for (const button of buttons) button.toggleAttribute('data-active', Boolean(first & Number(button.dataset.pad)));
       return [first, secondPad ? clean(gamepad(secondPad)) : 0];

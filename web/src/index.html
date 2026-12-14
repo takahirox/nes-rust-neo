@@ -26,9 +26,11 @@
                 <dt>Arrow keys</dt><dd>Move</dd>
                 <dt><kbd>Z</kbd> / <kbd>X</kbd></dt><dd>B / A</dd>
                 <dt><kbd>Enter</kbd> / <kbd>Shift</kbd></dt><dd>Start / Select</dd>
+                <dt>Hold <kbd>R</kbd></dt><dd>Rewind</dd>
                 <dt>Hold <kbd>F</kbd></dt><dd>Change speed</dd>
               </dl>
               <p>Slide across the touch D-pad for diagonals. Standard gamepads work.</p>
+              <p>Hold the rewind button, R, or the first gamepad’s left shoulder (LB/L) to watch recent play in reverse, even in fullscreen. Release to keep the displayed point and its in-game progress. Rewind is silent and keeps paused games paused.</p>
               <p>Choose a speed multiplier, then hold the speed button, F, or the first gamepad’s right shoulder (RB/R). Available in fullscreen. Audio is silent while the speed changes.</p>
               <p>Use Save state to choose a snapshot, then Save or Load. Save data manages separate in-game progress for cartridges with a battery and FDS games. These controls are also available in fullscreen. Export backups before clearing browser data.</p>
               <p>Your browser decides whether to grant persistent storage, which may cover all projects on the same origin. It reduces the risk of automatic deletion but offers no guarantee. It cannot free up space, recover lost data or prevent you from clearing site data.</p>
@@ -143,7 +145,12 @@
             </button>
           </div>
           <div class="toolbar-settings">
-            <div id="speed-controls" role="group" aria-label="Playback speed">
+            <div id="speed-controls" role="group" aria-label="Rewind and playback speed">
+              <button id="hold-rewind" type="button" aria-label="Hold to rewind" aria-keyshortcuts="R" title="Hold to rewind (R)" disabled>
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                  <path d="M21 5v14l-9-7zm-9 0v14l-9-7z"/>
+                </svg>
+              </button>
               <button id="hold-speed" type="button" aria-label="Hold to change speed" aria-keyshortcuts="F" title="Hold to change speed (F)" disabled>
                 <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
                   <path class="fast-speed" d="M3 5v14l9-7zm9 0v14l9-7z"/>

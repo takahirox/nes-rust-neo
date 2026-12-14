@@ -1,10 +1,38 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { RewindHistory } from '../src/rewind.js';
 import { frames, replays } from '../../tests/roms/replay.mjs';
 
 const fixtures = new URL('../../tests/generated/', import.meta.url);
 const pickup = name => new URL(name + '.nes', fixtures);
+
+test('rewind evicts by byte size, limits preview work and skips oversized disks', () => {
+  const history = new RewindHistory();
+  const mib = 1024 * 1024;
+  let captures = 0;
+  const core = {
+    snapshotLimit: () => 4 * mib,
+    snapshot: () => ({ id: ++captures, byteLength: (captures % 2 ? 4 : 2) * mib }),
+  };
+  for (let i = 0; i < 24 * 8 + 1; i++) history.captureFrame(core);
+  expect(captures).toBe(24);
+  // The last 21 entries use 62 MiB. Keeping one more would take 66 MiB.
+  for (let i = 0; i < 21; i++) {
+    expect(history.step(i * 1000).id).toBe(24 - i);
+    expect(history.step(i * 1000 + 1)).toBeUndefined();
+  }
+  expect(history.step(22000)).toBeUndefined();
+  expect(history.active).toBe(true);
+  history.finish(true);
+  expect(history.available).toBe(false);
+
+  const oversized = new RewindHistory();
+  core.snapshotLimit = () => 10 * mib;
+  for (let i = 0; i < 80; i++) oversized.captureFrame(core);
+  expect(captures).toBe(24);
+  expect(oversized.available).toBe(false);
+});
 
 test('momentary speed scales the production NES and FDS frame budget', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });

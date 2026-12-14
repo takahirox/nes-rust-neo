@@ -12,7 +12,7 @@ const geometries = [
 ];
 const controls = [
   'canvas', '.picture', '#dpad', '#choose-state', '#save-state', '#load-state', '#save-data',
-  '#play', '#reset', '#fullscreen', '#exit-fullscreen', '#hold-speed', '#speed-multiplier',
+  '#play', '#reset', '#fullscreen', '#exit-fullscreen', '#hold-rewind', '#hold-speed', '#speed-multiplier',
   '#mute', '#volume', '#scale', '#display',
   '#change-cartridge', '#disk-side', '#disk-toggle',
   ...[1, 2, 4, 8, 16, 32, 64, 128].map(mask => `[data-pad="${mask}"]`),
@@ -236,7 +236,7 @@ test.describe('short landscape drive status', () => {
 test.describe('short portrait touch play', () => {
   test.use({ viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
 
-  test('the speed control supports touch holds in normal and fullscreen play', async ({ page, context }) => {
+  test('rewind and speed support touch holds in normal and fullscreen play', async ({ page, context }) => {
     await openGame(page, true);
     const cdp = await context.newCDPSession(page);
     const speed = page.locator('#hold-speed');
@@ -264,6 +264,15 @@ test.describe('short portrait touch play', () => {
       await touch(fullscreen ? 'touchCancel' : 'touchEnd');
       await expect(speed).not.toHaveAttribute('data-active');
       await expect(a).not.toHaveAttribute('data-active');
+
+      const rewind = page.locator('#hold-rewind');
+      await expect(rewind).toBeEnabled();
+      await touch('touchStart', [await point(rewind, 1)]);
+      await expect(rewind).toHaveAttribute('data-active', '');
+      sameLayout(before, await layout(page));
+      await touch(fullscreen ? 'touchCancel' : 'touchEnd');
+      await expect(rewind).not.toHaveAttribute('data-active');
+      await expect(page.locator('#save-state')).toBeEnabled();
     }
 
     await page.locator('#exit-fullscreen').tap();
