@@ -195,7 +195,7 @@ test('one picker validates media and manages a local BIOS without disrupting the
   page.on('request', request => urls.push([request.method(), request.url(), request.postData()]));
   await ready(page);
   const assets = ['', 'index.html', 'style.css', 'main.js', 'controls.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js',
-    'audio.js', 'wasm.js', 'nes_wasm.wasm'].map(path => new URL(path, page.url()).href);
+    'rewind.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm'].map(path => new URL(path, page.url()).href);
   await expect(drive(page)).toBeHidden();
   const legacyBytes = await readFile(fixture(nes));
   const legacyId = createHash('sha256').update(legacyBytes).digest('hex');
@@ -399,6 +399,11 @@ test('a cached release reopens offline with playable NES and FDS games and their
   await page.keyboard.up('x');
   await restoreState();
   expect(await peek(page, 0x6000)).toBe(1);
+  await expect(page.locator('#hold-rewind')).toBeEnabled();
+  await page.keyboard.down('r');
+  await expect(page.locator('#hold-rewind')).toHaveAttribute('data-active', '');
+  await page.keyboard.up('r');
+  await expect(button(page, 'Pause')).toBeEnabled();
 
   await remembered(page, multi);
   await booted(page);
@@ -944,4 +949,52 @@ test('FDS states restore disk changes and pending sides in place with isolated p
   await expect(button(statePicker, 'New state')).toHaveAttribute('aria-current', 'true');
   expect(network.every(([method, url, body]) => method === 'GET' && body === null &&
     /^\/nes-rust-neo\/(?:[\w-]+\.(?:js|css|wasm))?$/.test(new URL(url).pathname))).toBe(true);
+});
+
+test('FDS rewind commits one disk update and restores the drive only after a successful write', async ({ page }) => {
+  await injectDiskFailures(page);
+  const id = await saveKey(multi);
+  await ready(page);
+  await loadFile(page, multi);
+  await localBios(page);
+  await booted(page);
+  await deliver(page);
+  await changeSide(page, 2);
+  await button(page, 'Pause').click();
+  await expect.poll(() => diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
+  const live = await frame(page);
+  await page.evaluate(() => {
+    window.writes = [];
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      window.writes.push([this.name, key]);
+      return put.call(this, value, key);
+    };
+  });
+  for (const fail of [true, false]) {
+    await page.evaluate(fail => { window.failDisk = fail ? 'put' : null; }, fail);
+    await page.keyboard.down('r');
+    await page.waitForFunction(() => {
+      const core = window.emulator;
+      const address = core.candidate_save_ptr();
+      return address && new Uint8Array(core.memory.buffer)[address + 3560] === 0x11;
+    });
+    expect(await peek(page, 0x10)).toBe(2);
+    expect(await page.evaluate(() => window.writes.length)).toBe(fail ? 0 : 1);
+    await page.keyboard.up('r');
+    await expect(button(page, 'Play')).toBeEnabled();
+    if (fail) {
+      await expect(page.locator('#status')).toHaveText(/Could not rewind.*Browser storage is full/);
+      expect(await frame(page)).toBe(live);
+      expect(await diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
+      await expect(page.locator('#disk-side')).toHaveValue('1');
+    }
+  }
+  await expect(page.locator('#disk-side')).toHaveValue('0');
+  await expect(page.locator('#disk-status')).toHaveText('Inserted');
+  expect(await diskStorage(page, id)).toEqual([0x11, 0x22, 0x33]);
+  expect(await page.evaluate(() => window.writes)).toEqual([['data', id], ['data', id]]);
+  expect(await page.evaluate(() => Object.keys(localStorage).filter(key => key.includes('profiles-v1')))).toEqual([]);
+  await expect(page.locator('#active-save-name')).toHaveText('Save 1');
+  await expect(button(page, 'Load state')).toBeDisabled();
 });

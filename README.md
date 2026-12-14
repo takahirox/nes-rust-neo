@@ -40,6 +40,10 @@ The on-screen controller supports simultaneous touch buttons and sliding diagona
 
 Choose a speed multiplier in the playback toolbar (0.25× to 8×, default 2×). The browser remembers the selection. Hold the speed icon, **F**, or the first standard gamepad’s right shoulder button (**RB/R**) to apply it while playing. The same control is available in fullscreen. Release to return to 1× and restore your audio settings.
 
+Hold the rewind icon, **R**, or the first standard gamepad’s left shoulder (**LB/L**, button 4) to watch recent play in reverse, including in fullscreen. Rewind takes priority over speed and silences audio. At the oldest frame, the picture stays still until release. Releasing keeps the displayed state, including battery or disk progress in the selected save profile, and discards later play. A paused game stays paused.
+
+Rewind keeps snapshots only in RAM, every 8 emulated frames (about 0.13 seconds), up to 64 MiB. Larger snapshots leave less time available. Games with a maximum snapshot size over 4 MiB skip rewind to limit capture and preview work. Opening a game, resetting, switching profiles or loading a save state clears the history.
+
 Successfully imported games appear together under **My games** in the **Open game** or **Change game** picker. Select any remembered entry to open it. **Remove** forgets the entry and retains its progress. Existing imported cartridges and battery saves use their original storage and SHA-256 keys.
 
 The first disk load asks for a lawfully obtained raw 8 KiB FDS BIOS, often named `disksys.rom`. BIOS validation checks the exact size of 8,192 bytes. The emulator accepts any raw firmware of that size and has no checksum allowlist. The verified firmware is the original diagnostic BIOS described in [FDS verification](docs/fds-verification.md). The picker can replace or forget the locally stored BIOS. Cancelling a game or BIOS selection, or encountering a validation or save-restore error, preserves the current game and its play or pause state.
