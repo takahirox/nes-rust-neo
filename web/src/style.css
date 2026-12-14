@@ -164,7 +164,7 @@ canvas:focus-visible { outline-offset: -3px; }
 .toolbar button { padding: 7px 12px; font-size: 13px; }
 .playback-controls, .toolbar-settings { display: contents; }
 #speed-controls { display: flex; flex: 0 0 auto; align-items: stretch; }
-#hold-speed {
+#hold-rewind, #hold-speed {
   display: grid;
   place-items: center;
   width: 44px;
@@ -176,7 +176,8 @@ canvas:focus-visible { outline-offset: -3px; }
   user-select: none;
   -webkit-touch-callout: none;
 }
-#hold-speed:focus-visible, #speed-multiplier:focus-visible { position: relative; z-index: 1; }
+#hold-speed { border-inline-start: 0; border-radius: 0; }
+#speed-controls :focus-visible { position: relative; z-index: 1; }
 #hold-speed .slow-speed, #hold-speed[data-slow] .fast-speed { display: none; }
 #hold-speed[data-slow] .slow-speed { display: initial; }
 #speed-multiplier {
@@ -292,7 +293,13 @@ canvas:focus-visible { outline-offset: -3px; }
 @media (orientation: portrait) and (max-width: 460px) {
   .toolbar .options label { flex-direction: column; gap: 0; }
   .toolbar .options select { min-height: 26px; padding: 2px 1px; font-size: 12px; }
-  #volume { width: clamp(44px, 100vw - 293px, 96px); }
+  #volume { width: clamp(36px, 100vw - 337px, 96px); }
+}
+@media (orientation: portrait) and (width < 374px),
+       (orientation: landscape) and (650px <= width < 700px) {
+  .toolbar { column-gap: 3px; }
+  .toolbar :is(#hold-rewind, #hold-speed, #mute) { width: 32px; }
+  .toolbar #speed-multiplier { width: 52px; }
 }
 @media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px),
        (orientation: landscape) and (pointer: coarse) {
@@ -413,7 +420,7 @@ canvas:focus-visible { outline-offset: -3px; }
   font-size: 13px;
 }
 .fullscreen-controls button:hover:enabled { background: #353d45; }
-#hold-speed[data-active] { background: var(--accent); border-color: var(--accent); color: white; }
+#hold-rewind[data-active], #hold-speed[data-active] { background: var(--accent); border-color: var(--accent); color: white; }
 .fullscreen-controls #save-data { width: 100px; max-width: none; }
 .fullscreen-controls #active-save-name { color: #c3cbd0; }
 .game-presentation:fullscreen #status {
@@ -439,12 +446,12 @@ canvas:focus-visible { outline-offset: -3px; }
 }
 #fullscreen-save-message { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
 #fullscreen-retry-save { min-height: 44px; padding: 6px 12px; color: #252b32; }
-@media (max-width: 540px) {
+@media (max-width: 600px) {
   .fullscreen-controls .fullscreen-label { display: none; }
   .fullscreen-controls .fullscreen-icon { display: inline; font-size: 20px; line-height: 1; }
   .fullscreen-controls #exit-fullscreen { min-width: 44px; }
 }
-@media (max-width: 470px) {
+@media (max-width: 530px) {
   .fullscreen-controls #choose-state { inline-size: 82px; }
   .fullscreen-controls :is(#save-state, #load-state) { width: 44px; padding-inline: 3px; }
   .fullscreen-controls #save-data { width: 70px; padding-inline: 4px; white-space: nowrap; }

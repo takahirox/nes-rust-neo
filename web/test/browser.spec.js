@@ -135,7 +135,7 @@ test('production subpath, empty startup, picker, rejection, cancellation and swi
   }));
   await coreReady(page);
   const appUrl = page.url();
-  const assets = ['', 'style.css', 'main.js', 'controls.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm']
+  const assets = ['', 'style.css', 'main.js', 'controls.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js', 'rewind.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm']
     .map(name => new URL(name, appUrl).href).sort();
   expect(requests.map(request => request.url).sort()).toEqual(assets);
   await expect(page.locator('#inserted')).toHaveText('None');
@@ -940,4 +940,120 @@ test('unavailable cartridge storage and failed writes can recover after switchin
   await expect(page.locator('#warnings')).toBeHidden();
   await choose(page);
   await seeColor(page, pressColor);
+});
+
+test('rewind shows the NES palette history and branches from the displayed SRAM state', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+  await page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+  await instrumentDevices(page);
+  await coreReady(page);
+  await page.locator('#rom').setInputFiles(fixture());
+  const play = page.locator('#play');
+  const rewind = page.locator('#hold-rewind');
+  const speed = page.locator('#hold-speed');
+  const save = await batteryKey('diagnostic');
+  await expect(play).toBeEnabled();
+  await expect(rewind).toBeDisabled();
+  await page.clock.runFor(300);
+  expect(await color(page)).toEqual(originalColor);
+  for (const expected of [pressColor, secondPressColor, thirdPressColor]) {
+    await page.keyboard.down('x');
+    await page.clock.runFor(160);
+    await page.keyboard.up('x');
+    await page.clock.runFor(160);
+    expect(await color(page)).toEqual(expected);
+  }
+  await expect.poll(() => savedValue(page, save)).toBe(3);
+  await page.keyboard.down('f');
+  await page.keyboard.down('r');
+  await expect(rewind).toHaveAttribute('data-active', '');
+  await expect(speed).not.toHaveAttribute('data-active');
+  const seen = [];
+  for (let i = 0; i < 10; i++) {
+    const pixel = await color(page);
+    if (String(pixel) !== String(seen.at(-1))) seen.push(pixel);
+    if (seen.length === 3) break;
+    await page.clock.runFor(64);
+  }
+  expect(seen).toEqual([thirdPressColor, secondPressColor, pressColor]);
+  expect(await savedValue(page, save)).toBe(3);
+  await page.keyboard.up('r');
+  await expect(speed).toHaveAttribute('data-active', '');
+  await page.keyboard.up('f');
+  expect(await savedValue(page, save)).toBe(1);
+  await page.clock.runFor(200);
+  expect(await color(page)).toEqual(pressColor);
+  await page.keyboard.down('x');
+  await page.clock.runFor(160);
+  await page.keyboard.up('x');
+  expect(await color(page)).toEqual(secondPressColor);
+
+  // The discarded future must not appear on a second rewind, even while paused.
+  await play.evaluate(button => button.click());
+  await expect(play).toHaveText('Play');
+  await page.keyboard.down('r');
+  for (let i = 0; i < 12; i++) {
+    await page.clock.runFor(64);
+    expect(await color(page)).not.toEqual(thirdPressColor);
+  }
+  expect(await color(page)).toEqual(originalColor);
+  await page.clock.runFor(2000);
+  await expect(rewind).toHaveAttribute('data-active', '');
+  expect(await color(page)).toEqual(originalColor);
+  await page.keyboard.up('r');
+  await expect(play).toBeEnabled();
+  await expect(play).toHaveText('Play');
+  await expect(rewind).toBeDisabled();
+  expect(await savedValue(page, save)).toBe(0);
+
+  await play.evaluate(button => button.click());
+  await page.clock.runFor(400);
+  await expect(rewind).toBeEnabled();
+  await page.locator('#reset').evaluate(button => button.click());
+  await expect(play).toBeEnabled();
+  await expect(rewind).toBeDisabled();
+});
+
+test('rewind releases mouse and shoulder holds, clears on blur and restores audio', async ({ page }) => {
+  await instrumentDevices(page);
+  await coreReady(page);
+  await choose(page);
+  const rewind = page.locator('#hold-rewind');
+  const gain = () => page.evaluate(() => window.audioProbe.gain.gain.value);
+  await page.locator('#volume').fill('37');
+  await expect.poll(() => page.evaluate(() => window.audioPeak())).toBeGreaterThan(.01);
+  await expect(rewind).toBeEnabled();
+  await rewind.hover();
+  const stops = await page.evaluate(() => window.audioProbe.stops);
+  await page.mouse.down();
+  await expect(rewind).toHaveAttribute('data-active', '');
+  expect(await gain()).toBe(0);
+  expect(await page.evaluate(() => window.audioProbe.stops)).toBeGreaterThan(stops);
+  await page.evaluate(() => { window.gamepadButtons[4].pressed = true; });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await page.mouse.move(0, 0);
+  await page.mouse.up();
+  await expect(rewind).toHaveAttribute('data-active', '');
+  await page.evaluate(() => window.setGamepadConnected(false));
+  await expect(rewind).not.toHaveAttribute('data-active');
+  await expect.poll(gain).toBeCloseTo(.37);
+
+  await page.locator('#fullscreen').click();
+  await expect(page.locator(':fullscreen #hold-rewind')).toBeEnabled();
+  for (const event of ['blur', 'hidden']) {
+    await expect(rewind).toBeEnabled();
+    await page.keyboard.down('r');
+    await expect(rewind).toHaveAttribute('data-active', '');
+    await page.evaluate(event => {
+      if (event === 'hidden') window.changeVisibility(true);
+      else window.dispatchEvent(new Event('blur'));
+    }, event);
+    await expect(rewind).not.toHaveAttribute('data-active');
+    await page.keyboard.up('r');
+    if (event === 'hidden') await page.evaluate(() => window.changeVisibility(false));
+  }
+  await page.locator('#save-state').click();
+  await expect(page.locator('#status')).toHaveText('State saved.');
+  await page.locator('#load-state').click();
+  await expect(page.locator('#status')).toHaveText('State loaded.');
 });

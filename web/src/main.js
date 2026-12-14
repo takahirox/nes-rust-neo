@@ -1,5 +1,6 @@
 import { loadCore } from './wasm.js';
 import { biosSize, DiskSave, forgetBios, readBios, writeBios } from './disk-storage.js';
+import { RewindHistory } from './rewind.js';
 import { Sound } from './audio.js';
 import { controls } from './controls.js';
 import { createSaveControls } from './saves.js';
@@ -26,6 +27,7 @@ const biosInput = get('bios');
 const biosButton = get('open-bios');
 const help = get('help');
 const speedControls = get('speed-controls');
+const rewindButton = get('hold-rewind');
 const speedButton = get('hold-speed');
 const speedSelect = get('speed-multiplier');
 const speedOptions = new Set(Array.from(speedSelect.options, option => Number(option.value)));
@@ -44,6 +46,8 @@ let biosRemembered = false;
 let running = false;
 let busy = false;
 let restoringState = false;
+let rewind = new RewindHistory();
+let speedHeld = false;
 let playbackSpeed = 1;
 let previous;
 let budget = 0;
@@ -94,19 +98,22 @@ function resetPacing() {
   budget = 0;
 }
 
-function updateSpeed(held = playbackSpeed !== 1) {
-  const speed = held ? prefs.speed : 1;
-  if (speed === playbackSpeed) return;
+function updateSpeed(held = speedHeld) {
+  speedHeld = held;
+  const modified = held && !rewind.active;
+  const speed = modified ? prefs.speed : 1;
+  if (speed !== playbackSpeed) resetPacing();
   playbackSpeed = speed;
-  // Discard debt and fractional progress from the previous rate.
-  resetPacing();
-  speedButton.toggleAttribute('data-active', held);
-  sound.setSuppressed(held);
+  speedButton.toggleAttribute('data-active', modified);
+  sound.setSuppressed(modified || rewind.active);
 }
 
-const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedButton, speedSelect, updateSpeed);
+const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedSelect, {
+  speed: { button: speedButton, code: 'KeyF', shoulder: 5, change: updateSpeed },
+  rewind: { button: rewindButton, code: 'KeyR', shoulder: 4, change: holdRewind },
+});
 const saveControls = createSaveControls({
-  current: () => ({ active, busy, core }), operate, notice, releaseInput: pads.clear,
+  current: () => ({ active, busy: busy || rewind.active, core }), operate, notice, releaseInput: pads.clear,
   focusSaveControl, restoreState, changeProfile, importProfile, removeProfile,
 });
 
@@ -121,17 +128,19 @@ function focusSaveControl(control) {
 }
 
 function syncUI() {
+  const locked = busy || rewind.active;
   play.textContent = running ? 'Pause' : 'Play';
-  play.disabled = !active || busy;
-  get('reset').disabled = !active || busy;
-  gameButton.disabled = !core || busy;
-  get('open-file').disabled = !core || busy;
-  get('retry-save').disabled = get('fullscreen-retry-save').disabled = busy;
-  get('save-choices').disabled = busy;
-  diskSide.disabled = diskToggle.disabled = busy;
-  biosButton.disabled = get('forget-bios').disabled = get('cancel-bios').disabled = busy;
-  for (const button of library.querySelectorAll('button')) button.disabled = busy;
-  pads.setEnabled(enabled());
+  play.disabled = !active || locked;
+  get('reset').disabled = !active || locked;
+  gameButton.disabled = !core || locked;
+  get('open-file').disabled = !core || locked;
+  get('retry-save').disabled = get('fullscreen-retry-save').disabled = locked;
+  get('save-choices').disabled = locked;
+  diskSide.disabled = diskToggle.disabled = locked;
+  biosButton.disabled = get('forget-bios').disabled = get('cancel-bios').disabled = locked;
+  for (const button of library.querySelectorAll('button')) button.disabled = locked;
+  pads.setEnabled(enabled(), rewind.available && !busy && !document.hidden && !restoringState);
+  rewindButton.toggleAttribute('data-active', rewind.active && !restoringState);
   saveControls.sync();
 }
 
@@ -264,7 +273,7 @@ function clearTransient() {
 }
 
 async function operate(operation, { message, preserveInput = false } = {}) {
-  if (busy || !core) return;
+  if (busy || rewind.active || !core) return;
   busy = true;
   get('library-status').textContent = '';
   if (preserveInput) resetPacing();
@@ -326,7 +335,7 @@ function showDiskState() {
 }
 
 function selectDisk(side) {
-  if (busy || !active?.diskSave || !core.selectDisk(side ?? -1)) return;
+  if (busy || rewind.active || !active?.diskSave || !core.selectDisk(side ?? -1)) return;
   showDiskState();
   if (enabled()) canvas.focus({ preventScroll: true });
   flushDisk(true);
@@ -427,6 +436,7 @@ async function insert(record, rememberImport = false, selection, suppliedBios) {
   }
   if (previousDisk && previousDisk !== diskSave) await previousDisk.close();
   core.activate();
+  rewind = new RewindHistory();
   if (diskSave) diskSave.track(nativeKey(id, profile.id), core.saveRevision());
   if (save) save.revision = core.saveRevision();
   pendingGame = undefined;
@@ -521,7 +531,10 @@ function activatePrepared() {
     showDiskState();
   }
   if (active.save) active.save.revision = core.saveRevision();
-  clearTransient();
+  if (!rewind.active) {
+    rewind = new RewindHistory();
+    clearTransient();
+  }
   core.draw(context, image);
   warn('save', '');
 }
@@ -617,6 +630,56 @@ async function restoreNativeProgress() {
     await writeNative(active.profile, restored);
   } else {
     await saves.replace(active.save, restored);
+  }
+}
+
+function previewRewind(now) {
+  const bytes = rewind.step(now);
+  if (!bytes) return;
+  try {
+    core.prepareSnapshot(bytes);
+    core.draw(context, image, true);
+  } catch (error) {
+    core.discard();
+    rewind = new RewindHistory();
+    core.draw(context, image);
+    updateSpeed();
+    syncUI();
+    notice(`Could not rewind. ${error.message}`);
+  }
+}
+
+function holdRewind(held) {
+  if (!held) {
+    if (rewind.active && !restoringState) finishRewind();
+    return;
+  }
+  if (gamePicker.matches(':popover-open') || help.open || saveControls.dialogOpen()) return;
+  resetPacing();
+  previewRewind(performance.now());
+  updateSpeed();
+  syncUI();
+}
+
+async function finishRewind() {
+  // Keep the live machine and its future intact until the native write succeeds.
+  restoringState = true;
+  syncUI();
+  try {
+    if (active.profile) await restoreNativeProgress();
+    activatePrepared();
+    rewind.finish(true);
+    notice('');
+  } catch (error) {
+    rewind.finish(false);
+    core.draw(context, image);
+    notice(`Could not rewind. ${storageErrorMessage(error)}`);
+  } finally {
+    core.discard();
+    restoringState = false;
+    resetPacing();
+    updateSpeed();
+    syncUI();
   }
 }
 
@@ -728,6 +791,7 @@ play.onclick = () => {
 };
 function restart() {
   clearTransient();
+  rewind = new RewindHistory();
   core.reset();
   if (core.runFrame(0, 0)) core.draw(context, image);
   else {
@@ -857,13 +921,16 @@ window.addEventListener('pagehide', () => {
 });
 
 function animate(now) {
-  if (enabled()) {
-    const input = pads.sample();
+  const input = enabled() || !rewindButton.disabled ? pads.sample() : undefined;
+  if (rewind.active) {
+    if (!restoringState) previewRewind(now);
+  } else if (enabled()) {
     if (previous !== undefined) {
       const maxFrames = playbackSpeed > 1 ? 8 : 5;
       budget = Math.min(maxFrames, budget + (now - previous) / frameMs * playbackSpeed);
     }
     previous = now;
+    const hadHistory = rewind.available;
     let drew = false;
     while (budget >= 1) {
       budget--;
@@ -876,9 +943,11 @@ function animate(now) {
         break;
       }
       if (playbackSpeed === 1) sound.queue(core.audio());
+      rewind.captureFrame(core);
       drew = true;
     }
     if (drew) core.draw(context, image);
+    if (rewind.available !== hadHistory) syncUI();
     showDiskState();
     flushDisk();
     if (now - lastSave >= 500 && !active.diskSave?.writing) {
