@@ -100,9 +100,8 @@ async function openWithUnsavedSram(page) {
 
 async function reopenBattery(page) {
   await page.reload();
-  await button(page, 'Open game').click();
-  await button(page, 'battery.nes').click();
-  await expect(button(page, 'Pause')).toBeEnabled();
+  await expect(page.locator('#inserted')).toHaveText('battery.nes');
+  await expect(button(page, 'Play')).toBeEnabled();
   expect(await ram(page, 0x6000)).toBe(1);
 }
 
@@ -111,6 +110,7 @@ test('persistence is requested once on import or reopen and never blocks saving'
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     window.storageCalls = [];
+    window.permission = sessionStorage.permission;
     navigator.storage.persisted = async () => {
       storageCalls.push('persisted');
       return window.permission === 'already persistent';
@@ -121,6 +121,7 @@ test('persistence is requested once on import or reopen and never blocks saving'
       if (window.permission === 'pending') return new Promise(() => {});
       return window.permission === 'granted';
     };
+    if (window.permission === 'unavailable') navigator.storage.persist = navigator.storage.persisted = undefined;
   });
   async function checkSave(expected) {
     expect(await page.evaluate(() => storageCalls)).toEqual(expected);
@@ -140,19 +141,125 @@ test('persistence is requested once on import or reopen and never blocks saving'
     ['granted', request], ['already persistent', ['persisted']], ['rejected', request],
     ['unavailable', []], ['pending', request],
   ]) {
+    await page.evaluate(permission => { sessionStorage.permission = permission; }, permission);
     await page.reload();
-    await expect(button(page, 'Open game')).toBeEnabled();
-    expect(await page.evaluate(() => storageCalls)).toEqual([]);
-    await page.evaluate(permission => {
-      window.permission = permission;
-      if (permission === 'unavailable') navigator.storage.persist = navigator.storage.persisted = undefined;
-    }, permission);
-    await button(page, 'Open game').click();
-    await button(page, 'battery.nes').click();
+    await expect(button(page, 'Pause')).toBeEnabled();
     await expect.poll(() => ram(page, 0)).toBe(0xa5);
     await checkSave(expected);
   }
   expect(errors).toEqual([]);
+});
+
+test('resume keeps the recent machine separate from a paused profile’s manual target', async ({ page }) => {
+  await ready(page);
+  await insert(page, 'battery.nes', await readFile(diagnostic));
+  const profiles = await nativeProfiles(page, 'Save 1');
+  await button(profiles, 'New save').click();
+  await expect(page.locator('#active-save-name')).toHaveText('Save 2');
+  await expect.poll(() => ram(page, 0)).toBe(0xa5);
+  await progress(page, 1);
+  await pause(page);
+  await save(page);
+  const manual = await canvasImage(page);
+  const label = await target(page).getAttribute('title');
+  await button(page, 'Play').click();
+  await progress(page, 2);
+  await pause(page);
+  const recent = await canvasImage(page);
+  const counter = await ram(page, 1);
+  expect(recent).not.toBe(manual);
+  await page.reload();
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(page.locator('#inserted')).toHaveText('battery.nes');
+  await expect(page.locator('#active-save-name')).toHaveText('Save 2');
+  await expect(target(page)).toHaveAttribute('title', label);
+  await expect(page.locator('#hold-rewind')).toBeDisabled();
+  expect(await ram(page, 1)).toBe(counter);
+  expect(await ram(page, 0x6000)).toBe(2);
+  expect(await canvasImage(page)).toBe(recent);
+  await button(page, 'Load state').click();
+  await expect(page.locator('#status')).toHaveText('State loaded.');
+  expect(await canvasImage(page)).toBe(manual);
+  await button(await browse(page), 'New state').click();
+  await page.reload();
+  await expect(button(page, 'Play')).toBeEnabled();
+  expect(await canvasImage(page)).toBe(manual);
+  expect(await ram(page, 0x6000)).toBe(1);
+  await expect(target(page)).toHaveText('New state');
+  await save(page);
+  const picker = await browse(page);
+  await expect(states(page)).toHaveCount(2);
+  await button(picker, 'Close').click();
+
+  // A target removed outside this page must not redirect Save to the other entry.
+  await page.evaluate(async () => {
+    const { readSession, removeState } = await import('./save-storage.js');
+    const { game, profile, target } = readSession();
+    await removeState({ game, profile, id: target });
+  });
+  await page.reload();
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(target(page)).toHaveText('New state');
+  await expect(button(page, 'Load state')).toBeDisabled();
+  await browse(page);
+  await expect(states(page)).toHaveCount(1);
+  await button(picker, 'Close').click();
+  await button(page, 'Change game').click();
+  await button(page, 'Remove battery.nes').click();
+  await expect(page.locator('#library li')).toHaveCount(0);
+  await page.reload();
+  await expect(button(page, 'Open game')).toBeEnabled();
+  await expect(page.locator('#inserted')).toHaveText('None');
+  await expect(page.locator('#status')).toHaveText(/missing/);
+});
+
+test('periodic replacement survives a failed write and defers to newer native progress', async ({ page }) => {
+  await ready(page);
+  await insert(page, 'battery.nes', await readFile(diagnostic));
+  await progress(page, 1);
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (this.name === 'snapshots' && key === 'resume') {
+        if (window.failResume) throw new DOMException('Full', 'QuotaExceededError');
+        const keys = this.getAllKeys();
+        this.transaction.addEventListener('complete', () => {
+          window.keys = keys.result;
+          window.latest = value.snapshot;
+        });
+      }
+      return put.call(this, value, key);
+    };
+  });
+  await page.waitForFunction(() => Boolean(window.latest), undefined, { timeout: 10000 });
+  expect(await page.evaluate(() => window.keys)).toEqual(['resume']);
+  await page.evaluate(() => {
+    window.latest = undefined;
+    window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  });
+  await page.waitForFunction(() => Boolean(window.latest));
+  expect(await page.evaluate(() => window.keys)).toEqual(['resume']);
+  await page.evaluate(() => { window.failResume = true; });
+  await progress(page, 2);
+  await pause(page);
+  await expect(page.locator('#warnings')).toHaveText(/automatic resume data.*storage is full/);
+  await save(page);
+  expect(await page.evaluate(async () => {
+    const { readCheckpoint } = await import('./save-storage.js');
+    const { snapshot } = await readCheckpoint();
+    return snapshot.length === latest.length && snapshot.every((byte, i) => byte === latest[i]);
+  })).toBe(true);
+  await page.reload();
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(page.locator('#status')).toHaveText(/Could not resume/);
+  expect(await ram(page, 0x6000)).toBe(2);
+  await expect(button(page, 'Load state')).toBeEnabled();
+  await button(page, 'Play').click();
+  await expect.poll(() => ram(page, 0)).toBe(0xa5);
+  await page.reload();
+  await expect(button(page, 'Pause')).toBeEnabled();
+  await expect.poll(() => ram(page, 0)).toBe(0xa5);
+  expect(await ram(page, 0x6000)).toBe(2);
 });
 
 test('loading a state with matching live SRAM persists it without creating a profile', async ({ page }) => {
@@ -163,7 +270,6 @@ test('loading a state with matching live SRAM persists it without creating a pro
   await expect(page.locator('#status')).toHaveText('State loaded.');
   await expect(button(page, 'Play')).toBeEnabled();
   await reopenBattery(page);
-  await pause(page);
   const profiles = await nativeProfiles(page, 'Save 1');
   await expect(profiles.locator('#save-profiles li')).toHaveCount(1);
   await expect(button(profiles, 'Save 1')).toHaveAttribute('aria-current', 'true');
@@ -304,10 +410,11 @@ test('unified history saves, overwrites, validates imports and explicitly loads 
   await expect(target(page)).toHaveText('New state');
 
   await page.reload();
-  await expect(button(page, 'Open game')).toBeEnabled();
-  await button(page, 'Open game').click();
-  await button(page, 'volatile.nes').click();
   await expect(page.locator('#inserted')).toHaveText('volatile.nes');
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(target(page)).toHaveText('New state');
+  expect(await canvasImage(page)).toBe(overwrittenFrame);
+  await button(page, 'Play').click();
   picker = await browse(page);
   await expect(states(page)).toHaveCount(1);
   await states(page).first().getByRole('button', { name: /^Select state/ }).click();
@@ -500,9 +607,8 @@ test('battery states roll back Save 1 in place, preserve existing profiles and a
   await button(profiles, 'Close').click();
   await expect(button(page, 'Load state')).toBeEnabled();
   await page.reload();
-  await expect(button(page, 'Open game')).toBeEnabled();
-  await button(page, 'Open game').click();
-  await button(page, 'battery.nes').click();
+  await expect(button(page, 'Play')).toBeEnabled();
+  await expect(button(page, 'Load state')).toBeEnabled();
   await expect(page.locator('#active-save-name')).toHaveText('Save 1');
   expect(await ram(page, 0x6000)).toBe(3);
 });

@@ -108,7 +108,8 @@ test('momentary speed scales the production NES and FDS frame budget', async ({ 
 
   await page.reload();
   await expect(multiplier).toHaveValue('0.5');
-  await expect(page.locator('#hold-speed')).toBeDisabled();
+  await expect(page.locator('#hold-speed')).toBeEnabled();
+  await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
 });
 
 for (const [name, replay] of Object.entries(replays)) {

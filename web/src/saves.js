@@ -1,4 +1,4 @@
-import { listStates, readProfiles, readState, removeState, writeState } from './save-storage.js';
+import { listStates, readProfiles, readState, readTarget, removeState, writeState } from './save-storage.js';
 import { requestPersistentStorage, storageErrorMessage } from './storage.js';
 
 const get = id => document.getElementById(id);
@@ -40,6 +40,7 @@ const stateName = ({ time }) => date.format(time);
 
 export function createSaveControls({
   current, operate, notice, releaseInput, focusSaveControl, restoreState, changeProfile, importProfile, removeProfile,
+  selectionChanged,
 }) {
   const states = get('state-picker');
   const profiles = get('save-data-dialog');
@@ -64,6 +65,15 @@ export function createSaveControls({
     if (entry) targets.set(key, { game: entry.game, profile: entry.profile, time: entry.time, id: entry.id });
     else targets.delete(key);
     sync();
+    selectionChanged();
+  }
+
+  async function restoreTarget(id) {
+    const scope = scopeFor(current().active);
+    const entry = await readTarget(scope, id);
+    if (!entry) return false;
+    select(scope, entry);
+    return true;
   }
 
   function sync() {
@@ -330,5 +340,5 @@ export function createSaveControls({
     }, importData);
   };
 
-  return { sync, dialogOpen: () => states.open || profiles.open };
+  return { sync, selected, restoreTarget, dialogOpen: () => states.open || profiles.open };
 }
