@@ -76,6 +76,15 @@ function notice(message, duration) {
 function warn(category, message) {
   if (message) warnings.set(category, message);
   else warnings.delete(category);
+  syncWarnings();
+}
+
+function landscapeResumeWarning() {
+  if (!presentation.hasAttribute('data-landscape') || !active?.timeline) return '';
+  return [warnings.get('session'), warnings.get('checkpoint')].filter(Boolean).join(' ');
+}
+
+function syncWarnings() {
   const diskWarning = active?.diskSave?.failed
     ? `Could not save disk changes for ${active.name}. Keep this tab open. ${storageAdvice}` : '';
   const saveWarning = [saves.warning, diskWarning].filter(Boolean).join(' ');
@@ -85,8 +94,9 @@ function warn(category, message) {
   get('warnings').hidden = parts.length === 0;
   get('retry-save').hidden = Boolean(pendingGame?.conflict) || (!pendingGame && !saveWarning);
   const fullscreenWarning = get('fullscreen-save-message');
-  if (fullscreenWarning.textContent !== saveWarning) fullscreenWarning.textContent = saveWarning;
-  get('fullscreen-save-warning').hidden = !saveWarning;
+  const fullscreenText = [saveWarning, landscapeResumeWarning()].filter(Boolean).join(' ');
+  if (fullscreenWarning.textContent !== fullscreenText) fullscreenWarning.textContent = fullscreenText;
+  get('fullscreen-save-warning').hidden = !fullscreenText;
 }
 
 function soundError(error) {
@@ -930,11 +940,15 @@ get('reset').onclick = () => {
   });
 };
 async function retryActiveSave() {
+  const retryResume = Boolean(landscapeResumeWarning());
   if (active?.diskSave) await active.diskSave.finish(core);
   else await flushSave();
   if (await saves.retry(active?.save, core)) {
     restart();
     if (running) notice('Battery save restored. Game restarted.');
+  } else if (retryResume) {
+    // A restart already starts a new timeline and checkpoints it.
+    await checkpoint();
   }
   warn('save', '');
 }
@@ -982,7 +996,7 @@ speedSelect.onchange = () => {
   }
 };
 
-setupFullscreen({ presentation, canvas, pads, notice, saveControls, loaded: () => Boolean(active) });
+setupFullscreen({ presentation, canvas, pads, notice, saveControls, syncWarnings, loaded: () => Boolean(active) });
 document.addEventListener('visibilitychange', () => {
   clearTransient();
   if (!restoringState && (document.hidden || !busy)) flushSave();
