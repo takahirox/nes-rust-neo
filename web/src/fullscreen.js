@@ -82,7 +82,7 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
     syncWarnings();
     if (sideways) {
       right.append(speed);
-      menu.querySelector('.save-dialog-header').after(warning, disk);
+      options.before(warning, disk);
       fitTools();
       observer.observe(left);
     } else {
@@ -114,7 +114,7 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
 
   more.onclick = () => {
     pads.clear();
-    options.before(status);
+    get('menu-title').after(status);
     menu.showModal();
   };
   get('close-menu').onclick = () => menu.close();
