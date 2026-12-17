@@ -34,7 +34,12 @@ const rewindButton = get('hold-rewind');
 const speedButton = get('hold-speed');
 const speedSelect = get('speed-multiplier');
 const speedOptions = new Set(Array.from(speedSelect.options, option => Number(option.value)));
-const prefs = { scale: '3', display: 'crt', volume: 100, muted: false, speed: Number(speedSelect.value) };
+const directionSelect = get('directional-input');
+const directions = new Set(Array.from(directionSelect.options, option => option.value));
+const prefs = {
+  scale: '3', display: 'crt', volume: 100, muted: false, speed: Number(speedSelect.value),
+  directionalInput: directionSelect.value,
+};
 const sound = new Sound();
 const saves = new BatterySaves();
 const warnings = new Map();
@@ -176,7 +181,7 @@ function syncUI() {
   diskSide.disabled = diskToggle.disabled = locked;
   biosButton.disabled = get('forget-bios').disabled = get('cancel-bios').disabled = locked;
   for (const button of library.querySelectorAll('button')) button.disabled = locked;
-  pads.setEnabled(enabled(), rewind.available && !busy && !document.hidden && !restoringState);
+  pads.setEnabled(enabled(), rewind.available && !busy && !document.hidden && !restoringState, rewind.active);
   rewindButton.toggleAttribute('data-active', rewind.active && !restoringState);
   saveControls.sync();
 }
@@ -294,6 +299,8 @@ new ResizeObserver(([entry]) => updateScanlines(entry.contentRect.height)).obser
 window.addEventListener('resize', () => updateScanlines(picture.getBoundingClientRect().height));
 
 function applyPreferences() {
+  directionSelect.value = prefs.directionalInput;
+  pads.setDirectionalInput(prefs.directionalInput);
   screen.dataset.scale = get('scale').value = prefs.scale;
   screen.dataset.display = get('display').value = prefs.display;
   const volume = prefs.muted ? 0 : prefs.volume;
@@ -318,6 +325,7 @@ try {
     if (Number.isFinite(stored.volume) && stored.volume > 0) prefs.volume = Math.min(100, stored.volume);
     prefs.muted = stored.muted === true || stored.volume === 0;
     if (speedOptions.has(stored.speed)) prefs.speed = stored.speed;
+    if (directions.has(stored.directionalInput)) prefs.directionalInput = stored.directionalInput;
   }
 } catch {
   warn('preferences', 'Could not read preferences from browser storage.');
@@ -1015,6 +1023,12 @@ get('volume').oninput = event => {
 };
 get('scale').onchange = event => { prefs.scale = event.target.value; storePreferences(); };
 get('display').onchange = event => { prefs.display = event.target.value; storePreferences(); };
+directionSelect.onchange = () => {
+  if (directions.has(directionSelect.value)) {
+    prefs.directionalInput = directionSelect.value;
+    storePreferences();
+  }
+};
 speedSelect.onchange = () => {
   const speed = Number(speedSelect.value);
   if (speedOptions.has(speed)) {

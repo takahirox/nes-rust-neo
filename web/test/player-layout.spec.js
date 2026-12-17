@@ -513,6 +513,42 @@ test.describe('mobile player', () => {
     }
   });
 
+  test('both joysticks preserve FDS picture, pad bounds and every neighboring target', async ({ page, context }) => {
+    test.setTimeout(60_000);
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    const select = page.locator('#directional-input');
+    const pad = page.locator('#dpad');
+    for (const size of [
+      [390, 844], [375, 812], [360, 640], [390, 844, 0, 0, 34, 47],
+      [844, 390], [812, 375], [640, 360], [844, 300], [480, 240],
+      [844, 390, 44, 0, 21], [812, 375, 0, 44, 21], [480, 240, 0, 0, 30, 30],
+    ]) {
+      await rotate(client, ...size);
+      for (const fullscreen of [false, true]) {
+        if (fullscreen) {
+          await page.locator('#fullscreen').tap();
+          await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+        }
+        const expected = await checkFit(page, ...size);
+        for (const mask of [16, 32, 64, 128]) delete expected[`[data-pad="${mask}"]`];
+        expect(expected['#dpad'].rect.slice(2)).toEqual([132, 132]);
+        for (const input of ['fixed', 'floating', 'dpad']) {
+          await page.locator('#more-controls').tap();
+          await select.scrollIntoViewIfNeeded();
+          const rect = await checkUnobstructed(select);
+          expect(rect.height).toBeGreaterThanOrEqual(44);
+          await select.selectOption(input);
+          await page.locator('#close-menu').tap();
+          await expect(pad).toHaveAttribute('data-input', input);
+          if (input !== 'dpad') expect((await layout(page)).targets).toEqual(expected);
+        }
+      }
+      await page.locator('#exit-fullscreen').tap();
+      await expect(page.locator(':fullscreen')).toHaveCount(0);
+    }
+  });
+
   test('touches at the cluster edges, A+B and purposeful system input stay independent', async ({ page, context }) => {
     await openGame(page, false);
     const client = await context.newCDPSession(page);
