@@ -235,6 +235,7 @@ main:has([data-mobile]) header { order: 1; margin-block: 12px 0; }
 main:has([data-mobile]) h1 { font-size: 20px; }
 main:has([data-mobile]) .controls-reference { top: auto; bottom: calc(100% + 4px); }
 main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; }
+main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 .player:has([data-mobile]) {
   --top: env(safe-area-inset-top);
   --right: env(safe-area-inset-right);
@@ -528,7 +529,7 @@ main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; 
 [data-mobile]:has(#state-controls[hidden]) #choose-state { display: none; }
 [data-mobile] #state-target { white-space: normal; text-wrap: balance; max-height: 2lh; }
 [data-mobile] .side-tools #save-data { width: 72px; max-width: none; font-size: 12px; }
-[data-mobile] #active-save-name { color: #c3cbd0; }
+[data-mobile] .side-tools #active-save-name { color: #c3cbd0; }
 [data-mobile] .side-tools :is(#save-state, #load-state, #more-controls) { width: clamp(44px, 50cqw - 6px, 76px); }
 [data-mobile] .tool-row > #state-controls { width: 94px; }
 [data-mobile] .tool-row :is(#save-state, #load-state) { width: 44px; }
@@ -639,3 +640,4 @@ main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; 
 #menu-options #choose-state { font-size: 13px; }
 #menu-options #state-target { height: 2lh; }
 #menu-options #save-data { max-width: 120px; }
+#menu-options #active-save-name { font-size: inherit; }
