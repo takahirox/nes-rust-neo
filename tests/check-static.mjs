@@ -6,7 +6,7 @@ import { readdir, readFile } from 'node:fs/promises';
 const root = new URL('../', import.meta.url);
 const dist = new URL('web/dist/', root);
 const shell = [
-  'app.webmanifest', 'apple-touch-icon.png', 'audio.js', 'controls.js', 'disk-storage.js',
+  'app.webmanifest', 'apple-touch-icon.png', 'audio.js', 'controls.js', 'disk-storage.js', 'fullscreen.js',
   'icon-192.png', 'icon-512.png', 'index.html', 'main.js', 'nes_wasm.wasm',
   'rewind.js', 'save-storage.js', 'saves.js', 'storage.js', 'style.css', 'wasm.js',
 ];

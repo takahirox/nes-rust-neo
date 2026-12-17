@@ -38,6 +38,8 @@ Choose **Open game**, then **Open local game…**, and select a locally obtained
 
 The on-screen controller supports simultaneous touch buttons and sliding diagonals. It sits beside the video on short landscape screens and stays available in fullscreen on touch devices. Keyboard and touch control player 1. A second standard gamepad controls player 2. Pause, window focus loss and hidden tabs release held input. Hidden tabs suspend emulation and audio. Use a button or key gesture to activate audio if the browser requires it.
 
+In landscape fullscreen on a touch device, hold a direction on the left and speed or rewind on the right. Save and sound controls use the space above the D-pad. Tap **More** for FDS disk controls and any settings that do not fit. An amber **More!** indicates a message or save warning. With a physical controller, choose **More → Hide touch pads** to give the picture more room on narrow screens. Choose **More → Show touch pads** to bring them back.
+
 Choose a speed multiplier in the playback toolbar (0.25× to 8×, default 2×). The browser remembers the selection. Hold the speed icon, **F**, or the first standard gamepad’s right shoulder button (**RB/R**) to apply it while playing. The same control is available in fullscreen. Music and sound effects rise in pitch when you speed up and drop in pitch when you slow down. Release to return to 1×.
 
 Hold the rewind icon, **R**, or the first standard gamepad’s left shoulder (**LB/L**, button 4) to watch recent play in reverse, including in fullscreen. Rewind takes priority over the speed control and plays the game audio backward. At the oldest frame, sound stops and the picture stays still until release. Releasing keeps the displayed state, including battery or disk progress in the selected save profile, and discards later play. A paused game stays paused.
@@ -56,7 +58,7 @@ Reopening the player in the same browser or installed app automatically resumes 
 
 An abrupt shutdown can lose recent play. If the checkpoint is incompatible or native progress has changed, the game opens with the available native save. Removed games stay removed. For FDS, keep the original BIOS available locally.
 
-The same save controls are available along the bottom of the fullscreen player. The browser or operating system may leave fullscreen when it opens a native file picker.
+The same save controls are available in fullscreen. The browser or operating system may leave fullscreen when it opens a native file picker.
 
 - Open **Save state ▾** to choose **New state** or a timestamped screenshot. **Save** captures the machine and overwrites the selected entry on subsequent saves. **Load** explicitly restores the target and keeps your Play or Pause setting. The picker also offers **Remove**, **Export** and **Import state**. An import creates a separate entry.
 - **Save data** appears beside battery-backed cartridges and FDS games. Select a profile to restart the game with its progress. **New save** starts fresh, **Duplicate current** copies the current progress, and **Import save data** opens the import as a separate profile. **Save 1** adopts the browser’s existing native save. Reset keeps progress in the active profile. Remove a profile’s attached states before removing the profile.
