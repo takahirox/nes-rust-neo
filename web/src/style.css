@@ -540,6 +540,9 @@ main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; 
 [data-mobile] .side-tools #save-state { border-color: #6fbfa1; color: #b5efd8; }
 [data-mobile] .side-tools #mute { display: grid; place-items: center; width: 44px; padding: 0; }
 [data-mobile] .side-tools #volume { width: min(124px, 100cqw - 56px); background: transparent; border: none; padding: 0; accent-color: #6fbfa1; }
+@container (width < 94px) {
+  [data-mobile] .side-tools #volume { width: 100%; }
+}
 [data-mobile] #navigation:has(.sound) #more-controls { width: 44px; }
 [data-mobile] #navigation .sound { width: auto; }
 [data-mobile] #navigation #volume { width: min(50px, 100cqw - 150px); }

@@ -912,6 +912,33 @@ test.describe('mobile player', () => {
     await expect(page.locator('#volume')).toHaveValue('61');
   });
 
+  test('hidden pads let save and audio controls stack in narrow gutters in normal and fullscreen play', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    await rotate(client, 640, 360, 44, 44);
+    await page.locator('#more-controls').tap();
+    await page.getByRole('button', { name: 'Hide touch pads' }).tap();
+    await expect(page.locator('#dpad')).toBeHidden();
+
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+      }
+      const targets = await checkFit(page, 640, 360, 44, 44, 0, 0, false);
+      expect(targets.canvas.rect).toEqual([128, 0, 384, 360]);
+      for (const id of ['#save-state', '#load-state', '#choose-state', '#save-data', '#mute', '#volume', '#speed-multiplier']) {
+        expect(targets[id], id).toBeDefined();
+      }
+    }
+
+    // Six rows still fit the multiplier, but the slider needs a seventh.
+    await rotate(client, 600, 320, 44, 44);
+    const compact = await checkFit(page, 600, 320, 44, 44, 0, 0, false);
+    expect(compact['#speed-multiplier']).toBeDefined();
+    await expect(page.locator('#menu-volume #volume')).toBeAttached();
+  });
+
   test('touch pads can be hidden and restored explicitly without changing gamepad input', async ({ page }) => {
     await page.setViewportSize({ width: 500, height: 320 });
     await page.addInitScript(() => {
