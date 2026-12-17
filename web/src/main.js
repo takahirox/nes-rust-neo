@@ -389,6 +389,7 @@ function clearTransient() {
 
 async function operate(operation, { message, preserveInput = false } = {}) {
   if (busy || rewind.active || !core) return;
+  const focused = document.activeElement;
   busy = true;
   get('library-status').textContent = '';
   if (preserveInput) resetPacing();
@@ -404,7 +405,14 @@ async function operate(operation, { message, preserveInput = false } = {}) {
   } finally {
     busy = false;
     syncUI();
-    if (gamePicker.matches(':popover-open')) {
+    const menu = get('player-menu');
+    if (menu.open) {
+      // Disabling the action can drop focus. A successful retry also hides it.
+      if (!saveControls.dialogOpen() && !menu.contains(document.activeElement)) {
+        if (menu.contains(focused)) focused.focus({ preventScroll: true });
+        if (!menu.contains(document.activeElement)) get('close-menu').focus({ preventScroll: true });
+      }
+    } else if (gamePicker.matches(':popover-open')) {
       if (biosRequest || !gamePicker.contains(document.activeElement)) {
         (biosRequest ? biosButton : get('open-file')).focus({ preventScroll: true });
       }

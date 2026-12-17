@@ -453,12 +453,57 @@ test.describe('landscape fullscreen gutters', () => {
     }
   });
 
+  async function checkMenuKeyboard(page, focused) {
+    const speed = page.locator('#hold-speed');
+    const right = page.locator('[data-pad="128"]');
+    await expect(focused).toBeFocused();
+    await expect(speed).toBeEnabled();
+    async function checkBlocked() {
+      await page.keyboard.down('f');
+      await page.keyboard.down('ArrowRight');
+      // Direction is sampled on the next animation frame.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(speed).not.toHaveAttribute('data-active');
+      await expect(right).not.toHaveAttribute('data-active');
+      await page.keyboard.up('ArrowRight');
+      await page.keyboard.up('f');
+    }
+    await checkBlocked();
+    // Even if the browser drops focus to BODY, the modal still owns the keyboard.
+    await focused.blur();
+    await expect(page.locator('body')).toBeFocused();
+    await checkBlocked();
+    await page.locator('#close-menu').tap();
+    await expect(page.locator('#more-controls')).toBeFocused();
+    await page.keyboard.down('f');
+    await page.keyboard.down('ArrowRight');
+    await expect(speed).toHaveAttribute('data-active', '');
+    await expect(right).toHaveAttribute('data-active', '');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.up('f');
+    await expect(speed).not.toHaveAttribute('data-active');
+    await expect(right).not.toHaveAttribute('data-active');
+  }
+
+  test('More keeps keyboard input inside the menu after compact Save and Load', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    await rotate(client, 480, 240, 0, 0, 30, 30);
+    for (const [id, message] of [['save-state', 'State saved.'], ['load-state', 'State loaded.']]) {
+      await page.locator('#more-controls').tap();
+      const action = page.locator(`#player-menu #${id}`);
+      await action.tap();
+      await expect(page.locator('#player-menu #status')).toHaveText(message);
+      await checkMenuKeyboard(page, action);
+    }
+  });
+
   for (const failure of ['checkpoint', 'session']) {
     test(`More keeps a failed ${failure} visible until retry succeeds without resizing the picture`, async ({ page }) => {
       await page.setViewportSize({ width: 640, height: 360 });
       await openGame(page, false);
-      // Pause to prevent periodic checkpoints from racing the manual retries.
-      await page.locator('#play').tap();
       await page.locator('#fullscreen').tap();
       const more = page.locator('#more-controls');
       const indicator = more.locator('#attention');
@@ -494,19 +539,22 @@ test.describe('landscape fullscreen gutters', () => {
       await retry.tap();
       await page.waitForFunction(previous => window.failedWrites > previous, attempts);
       await expect(warning).toBeVisible();
-      await page.locator('#close-menu').tap();
+      await checkMenuKeyboard(page, retry);
       await page.locator('#exit-fullscreen').tap();
       await expect(page.locator('#warnings')).toContainText('Browser storage is full');
       await page.locator('#fullscreen').tap();
       await expect(indicator).toBeVisible();
       await more.tap();
-      await page.evaluate(() => { window.failure = null; });
+      // Keep periodic checkpoints failing until the successful retry starts.
+      await retry.evaluate(button => button.addEventListener('click', () => {
+        window.failure = null;
+      }, { capture: true, once: true }));
       await retry.tap();
       await expect(warning).toBeHidden();
       await expect(retry).toBeHidden();
       await expect(page.locator('#warnings')).toBeHidden();
       expect(await page.locator('canvas').boundingBox()).toEqual(picture);
-      await page.locator('#close-menu').tap();
+      await checkMenuKeyboard(page, page.locator('#close-menu'));
       await expect(indicator).toBeHidden();
       expect(await page.locator('canvas').boundingBox()).toEqual(picture);
     });
