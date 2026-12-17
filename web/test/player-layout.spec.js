@@ -453,6 +453,71 @@ test.describe('landscape fullscreen gutters', () => {
     }
   });
 
+  async function openCompactDiskMenu(page, context, inset) {
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    await rotate(client, 480, 240, 0, 0, inset, inset);
+    await expect(page.locator('#player-menu #state-controls')).toBeAttached();
+    await page.locator('#more-controls').tap();
+    await expect(page.locator('#close-menu')).toBeFocused();
+  }
+
+  async function checkUnobstructed(locator) {
+    await expect(locator).toBeVisible();
+    const result = await locator.evaluate(element => {
+      const menu = element.closest('dialog').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rect = element.id === 'status' ? range.getBoundingClientRect() : element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const clear = [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 1]
+        .every(y => element.contains(document.elementFromPoint(x, y)));
+      return { id: element.id, rect: rect.toJSON(), clear: clear && rect.top >= menu.top &&
+        rect.bottom <= menu.bottom && rect.left >= menu.left && rect.right <= menu.right };
+    });
+    expect(result.clear, JSON.stringify(result)).toBe(true);
+  }
+
+  test('Tab and Shift+Tab keep every compact More control clear of the header', async ({ page, context }) => {
+    await openCompactDiskMenu(page, context, 30);
+    const controls = await page.locator('#player-menu :is(button, input, select):enabled:visible').all();
+    await expect(controls[0]).toHaveId('close-menu');
+    await checkUnobstructed(controls[0]);
+    for (const [key, targets] of [['Tab', controls.slice(1)], ['Shift+Tab', controls.slice(0, -1).reverse()]]) {
+      for (const target of targets) {
+        await page.keyboard.press(key);
+        await expect(target).toBeFocused();
+        await checkUnobstructed(target);
+      }
+    }
+  });
+
+  for (const inset of [24, 30]) {
+    test(`scrolled More shows Save and Load feedback with ${inset}px safe insets`, async ({ page, context }) => {
+      await openCompactDiskMenu(page, context, inset);
+      const picture = await page.locator('canvas').boundingBox();
+      const status = page.locator('#player-menu #status');
+      const scroller = page.locator('#menu-body');
+      for (const [id, message] of [['save-state', 'State saved.'], ['load-state', 'State loaded.']]) {
+        const action = page.locator(`#player-menu #${id}`);
+        const scroll = await scroller.evaluate(element => {
+          element.scrollTop = element.scrollHeight;
+          return element.scrollTop;
+        });
+        expect(scroll).toBeGreaterThan(0);
+        await checkUnobstructed(action);
+        await action.tap();
+        await expect(status).toHaveText(message);
+        await checkUnobstructed(status);
+        await checkUnobstructed(action);
+        expect(await scroller.evaluate(element => element.scrollTop)).toBe(scroll);
+        expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      }
+    });
+  }
+
   async function checkMenuKeyboard(page, focused) {
     const speed = page.locator('#hold-speed');
     const right = page.locator('[data-pad="128"]');
@@ -496,6 +561,7 @@ test.describe('landscape fullscreen gutters', () => {
       const action = page.locator(`#player-menu #${id}`);
       await action.tap();
       await expect(page.locator('#player-menu #status')).toHaveText(message);
+      await checkUnobstructed(page.locator('#player-menu #status'));
       await checkMenuKeyboard(page, action);
     }
   });

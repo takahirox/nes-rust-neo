@@ -729,10 +729,18 @@ canvas:focus-visible { outline-offset: -3px; }
   overflow: auto;
 }
 [data-landscape] .state-list { flex-shrink: 0; overflow: visible; }
-#player-menu[open] { display: grid; width: min(34rem, 96vw); gap: 8px; }
-#player-menu .save-dialog-header { position: sticky; top: -12px; z-index: 1; background: white; }
-#player-menu #status { grid-area: auto; height: auto; color: var(--muted); }
+/* Only the controls scroll. Keep short confirmations within the Close button's height. */
+#player-menu[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: min(34rem, 96vw);
+  padding-block: 6px;
+  gap: 8px;
+}
+#player-menu .save-dialog-header { flex-wrap: nowrap; }
+#player-menu #status { height: auto; max-height: 3lh; color: var(--muted); text-align: left; }
 #player-menu #status:empty { display: none; }
+#menu-body { display: grid; grid-auto-rows: max-content; gap: 8px; overflow: auto; }
 #player-menu #fullscreen-save-warning { grid-area: auto; }
 #menu-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 #menu-options :is(button, select, #volume) { min-width: 44px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px; }
