@@ -522,6 +522,48 @@ test('disk storage failures and concurrent tabs preserve the active game and all
   expect(await peek(other, 0x12)).toBe(0x12);
 });
 
+test.describe('mobile landscape disk recovery', () => {
+  test.use({ viewport: { width: 640, height: 360 }, hasTouch: true, isMobile: true });
+
+  test('More lets a second tab retry a locked disk without resizing the picture', async ({ page, context }) => {
+    await ready(page);
+    await loadFile(page, multi);
+    await localBios(page);
+    await loaded(page, multi);
+    await booted(page);
+
+    const other = await context.newPage();
+    await ready(other);
+    const more = other.locator('#more-controls');
+    const picture = await other.locator('canvas').boundingBox();
+    // Both automatic resume and an explicit attempt from the picker hit the lock.
+    await expect(more.locator('#attention')).toBeInViewport({ ratio: 1 });
+    await remembered(other, multi);
+    await expect(other.locator('#inserted')).toHaveText('None');
+    await expect(other.locator('#status')).toContainText(/disk progress.*More/);
+    await expect(other.locator('#status')).toBeInViewport({ ratio: 1 });
+    await expect(other.locator('#status')).toBeEmpty();
+    await expect(more.locator('#attention')).toBeInViewport({ ratio: 1 });
+    await more.tap();
+    const menu = other.locator('#player-menu');
+    const warning = menu.locator('#fullscreen-save-message');
+    const retry = button(menu, 'Retry opening game');
+    await expect(warning).toContainText(/Close the other tab or open another game there/);
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(retry).toBeInViewport({ ratio: 1 });
+    await expect(button(menu, 'Retry save storage')).toBeHidden();
+    expect(await other.locator('canvas').boundingBox()).toEqual(picture);
+    await page.close();
+    await retry.tap();
+    await expect(menu).toBeHidden();
+    await loaded(other, multi);
+    await booted(other);
+    await expect(other.locator('#warnings')).toBeHidden();
+    await expect(more.locator('#attention')).toBeHidden();
+    expect(await other.locator('canvas').boundingBox()).toEqual(picture);
+  });
+});
+
 test('fullscreen disk changes preserve keyboard play and failed saves can be retried in place', async ({ page }) => {
   await injectDiskFailures(page);
   const id = await saveKey(multi);
