@@ -7,6 +7,7 @@ const geometries = [
   { name: 'landscape', viewport: { width: 667, height: 375 } },
   { name: 'short portrait', viewport: { width: 320, height: 568 } },
   { name: 'short landscape', viewport: { width: 568, height: 320 } },
+  { name: '480px short landscape', viewport: { width: 480, height: 240 }, media: ['NES'] },
   { name: '500px short landscape', viewport: { width: 500, height: 320 }, media: ['FDS'] },
   { name: '550px short landscape', viewport: { width: 550, height: 320 }, media: ['FDS'] },
 ];
@@ -39,6 +40,13 @@ function layout(page) {
     const text = document.createRange();
     text.selectNodeContents(status);
     const notice = status.textContent ? text.getBoundingClientRect().toJSON() : null;
+    if (notice) {
+      const style = getComputedStyle(status);
+      notice.box = status.getBoundingClientRect().toJSON();
+      notice.color = style.color;
+      notice.background = style.backgroundColor;
+      notice.opacity = style.opacity;
+    }
     return {
       targets, scroll: [scrollX, scrollY], notice,
       statusFits: !notice || (notice.width > 0 && notice.height > 0 && status.scrollHeight <= status.clientHeight &&
@@ -50,6 +58,18 @@ function layout(page) {
 function sameLayout(before, during) {
   expect(during.scroll).toEqual(before.scroll);
   expect(during.statusFits, `Notice text bounds: ${JSON.stringify(during.notice)}`).toBe(true);
+  if (during.notice) {
+    // The overlay ignores pointer events, so hit testing alone misses covered controls.
+    const { box } = during.notice;
+    for (const [selector, { rect: [x, y, w, h] }] of Object.entries(during.targets)) {
+      if (selector === 'canvas' || selector === '.picture') continue;
+      expect(box.right <= x || box.left >= x + w || box.bottom <= y || box.top >= y + h,
+        `Notice covers ${selector}`).toBe(true);
+    }
+    expect(during.notice).toMatchObject({
+      color: 'rgb(227, 232, 235)', background: 'rgba(16, 22, 27, 0.937)', opacity: '1',
+    });
+  }
   expect(Object.keys(during.targets)).toEqual(Object.keys(before.targets));
   for (const [selector, { rect, receivesTouch, fits }] of Object.entries(during.targets)) {
     const delta = rect.map((value, index) => Math.abs(value - before.targets[selector].rect[index]));
@@ -86,7 +106,10 @@ for (const { name, viewport, media = ['NES', 'FDS'] } of geometries) {
         await page.addInitScript(() => {
           const put = IDBObjectStore.prototype.put;
           IDBObjectStore.prototype.put = function (...args) {
-            if (window.failSnapshot && this.name === 'snapshots') throw new Error('Injected storage failure.');
+            if (window.failSnapshot && this.name === 'snapshots') {
+              if (window.failSnapshot === 'quota') throw new DOMException('Full', 'QuotaExceededError');
+              throw new Error('Injected storage failure.');
+            }
             return put.apply(this, args);
           };
         });
@@ -147,10 +170,15 @@ for (const { name, viewport, media = ['NES', 'FDS'] } of geometries) {
           await expect(status).toHaveText('State loaded.');
           sameLayout(before, await layout(page));
 
-          await page.evaluate(() => { window.failSnapshot = true; });
-          await save.tap();
-          await expect(status).toHaveText(/Could not save the state.*Injected storage failure/);
-          sameLayout(before, await layout(page));
+          for (const [failure, detail] of [
+            ['write', 'Check browser storage and try again. Injected storage failure.'],
+            ['quota', 'Browser storage is full. Free up device storage and retry.'],
+          ]) {
+            await page.evaluate(value => { window.failSnapshot = value; }, failure);
+            await save.tap();
+            await expect(status).toHaveText(`Could not save the state. ${detail}`);
+            sameLayout(before, await layout(page));
+          }
           await page.evaluate(() => { window.failSnapshot = false; });
           await save.tap();
           await expect(status).toHaveText('State saved.');
@@ -364,6 +392,25 @@ test.describe('mobile player', () => {
     await setScreen(client, width, height, right);
     await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
+
+  test('fresh launch keeps Open game over the safe picture and the player in view', async ({ page, context }) => {
+    const client = await context.newCDPSession(page);
+    const opener = page.getByRole('button', { name: 'Open game', exact: true });
+    for (const [width, height, left, bottom, top] of [[390, 844, 0, 34, 47], [844, 390, 44, 21, 0]]) {
+      await rotate(client, width, height, left, 0, bottom, top);
+      await page.goto('./');
+      await expect(opener).toBeEnabled();
+      const { x, y, width: w, height: h } = await opener.boundingBox();
+      expect(x >= left && y >= top && x + w <= width && y + h <= height - bottom).toBe(true);
+      expect(await page.locator('#game-presentation').boundingBox()).toEqual({ x: 0, y: 0, width, height });
+      const picture = await page.locator('.picture').boundingBox();
+      expect(x + w / 2).toBeCloseTo(picture.x + picture.width / 2, 1);
+      expect(y + h / 2).toBeCloseTo(picture.y + picture.height / 2, 1);
+      await opener.tap();
+      await expect(page.locator('#cartridge-picker')).toBeVisible();
+      await page.keyboard.press('Escape');
+    }
+  });
 
   function checkSystemGap(targets, system, neighbors, minimum) {
     const rect = mask => targets[`[data-pad="${mask}"]`].rect;
