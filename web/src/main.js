@@ -79,8 +79,8 @@ function warn(category, message) {
   syncWarnings();
 }
 
-function landscapeResumeWarning() {
-  if (!presentation.hasAttribute('data-landscape') || !active?.timeline) return '';
+function mobileResumeWarning() {
+  if (!presentation.hasAttribute('data-mobile') || !active?.timeline) return '';
   return [warnings.get('session'), warnings.get('checkpoint')].filter(Boolean).join(' ');
 }
 
@@ -94,7 +94,12 @@ function syncWarnings() {
   get('warnings').hidden = parts.length === 0;
   get('retry-save').hidden = Boolean(pendingGame?.conflict) || (!pendingGame && !saveWarning);
   const fullscreenWarning = get('fullscreen-save-message');
-  const fullscreenText = [saveWarning, landscapeResumeWarning()].filter(Boolean).join(' ');
+  // The pending game can differ from the one whose saves need a retry.
+  const restoreWarning = presentation.hasAttribute('data-mobile') && !pendingGame?.conflict && warnings.get('restore');
+  const resumeWarning = mobileResumeWarning();
+  const fullscreenText = [restoreWarning, saveWarning, resumeWarning].filter(Boolean).join(' ');
+  get('retry-restore').hidden = !restoreWarning;
+  get('fullscreen-retry-save').hidden = !saveWarning && !resumeWarning;
   if (fullscreenWarning.textContent !== fullscreenText) fullscreenWarning.textContent = fullscreenText;
   get('fullscreen-save-warning').hidden = !fullscreenText;
 }
@@ -150,8 +155,9 @@ function focusSaveControl(control) {
     else if (menu.contains(control) && !menu.open) get('more-controls').focus({ preventScroll: true });
     else control.focus({ preventScroll: true });
   };
-  if (document.fullscreenElement !== presentation && presentation.contains(control)) {
-    // Fullscreen styles can change a frame before fullscreenchange moves the controls back.
+  // The browser can exit a frame before fullscreenchange restores the
+  // page controls. Let that handler finish before restoring picker focus.
+  if (!document.fullscreenElement && gameButton.closest('[inert]')) {
     document.addEventListener('fullscreenchange', focus, { once: true });
   } else {
     focus();
@@ -165,7 +171,7 @@ function syncUI() {
   get('reset').disabled = !active || locked;
   gameButton.disabled = !core || locked;
   get('open-file').disabled = !core || locked;
-  get('retry-save').disabled = get('fullscreen-retry-save').disabled = locked;
+  get('retry-save').disabled = get('retry-restore').disabled = get('fullscreen-retry-save').disabled = locked;
   get('save-choices').disabled = locked;
   diskSide.disabled = diskToggle.disabled = locked;
   biosButton.disabled = get('forget-bios').disabled = get('cancel-bios').disabled = locked;
@@ -390,6 +396,7 @@ function clearTransient() {
 async function operate(operation, { message, preserveInput = false } = {}) {
   if (busy || rewind.active || !core) return;
   const focused = document.activeElement;
+  const previousConflict = pendingGame?.conflict;
   busy = true;
   get('library-status').textContent = '';
   if (preserveInput) resetPacing();
@@ -416,8 +423,11 @@ async function operate(operation, { message, preserveInput = false } = {}) {
       if (biosRequest || !gamePicker.contains(document.activeElement)) {
         (biosRequest ? biosButton : get('open-file')).focus({ preventScroll: true });
       }
-    } else if (pendingGame?.conflict) {
-      get('save-versions').querySelector('button').focus({ preventScroll: true });
+    } else if (pendingGame?.conflict && pendingGame.conflict !== previousConflict) {
+      // Enter must not discard other copies before the user chooses a version.
+      const warning = get('warnings');
+      warning.focus({ preventScroll: true });
+      warning.scrollIntoView({ block: 'start' });
     } else if (active && running && !document.hidden && !help.open && !saveControls.dialogOpen()) {
       canvas.focus({ preventScroll: true });
     }
@@ -480,6 +490,10 @@ function clearBiosRequest() {
   if (biosRequest) core.discard();
   biosRequest = undefined;
   syncBios();
+}
+
+function revealPlayer() {
+  if (presentation.hasAttribute('data-mobile')) presentation.scrollIntoView({ block: 'start' });
 }
 
 async function insert(record, { rememberImport = false, selection, suppliedBios, session } = {}) {
@@ -547,6 +561,7 @@ async function insert(record, { rememberImport = false, selection, suppliedBios,
     gamePicker.hidePopover();
     const kind = sides ? 'disk progress' : 'battery save';
     warn('restore', `Could not restore the ${kind} for ${name}. Existing data is protected. ${storageErrorMessage(error)}`);
+    if (presentation.hasAttribute('data-mobile')) notice(`Could not restore ${kind}. Open More to retry.`, 3000);
     return;
   }
   if (save?.conflict) {
@@ -578,6 +593,7 @@ async function insert(record, { rememberImport = false, selection, suppliedBios,
   get('inserted').title = name;
   gameButton.textContent = 'Change game';
   gamePicker.hidePopover();
+  revealPlayer();
   notice('');
   warn('restore', '');
   if (rememberImport) {
@@ -863,6 +879,8 @@ picker.addEventListener('change', () => {
   picker.value = '';
   if (!file) return;
   operate(async () => {
+    // Return from Change game to the mobile status overlay before validation.
+    revealPlayer();
     if (file.size > maxGameBytes) throw new Error('Game file exceeds the maximum supported image size.');
     const bytes = await file.arrayBuffer();
     await insert({ name: file.name, bytes }, { rememberImport: true });
@@ -948,7 +966,7 @@ get('reset').onclick = () => {
   });
 };
 async function retryActiveSave() {
-  const retryResume = Boolean(landscapeResumeWarning());
+  const retryResume = Boolean(mobileResumeWarning());
   if (active?.diskSave) await active.diskSave.finish(core);
   else await flushSave();
   if (await saves.retry(active?.save, core)) {
@@ -961,8 +979,9 @@ async function retryActiveSave() {
   warn('save', '');
 }
 get('fullscreen-retry-save').onclick = () => operate(retryActiveSave);
-get('retry-save').onclick = () => {
+get('retry-save').onclick = get('retry-restore').onclick = () => {
   if (!pendingGame) return operate(retryActiveSave);
+  get('player-menu').close();
   unlockAudio();
   return operate(() => insert(pendingGame.record, pendingGame));
 };

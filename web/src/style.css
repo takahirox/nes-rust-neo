@@ -79,7 +79,7 @@ button, select {
 button, summary, select { cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .42; cursor: default; }
 button:hover:enabled { background: #edf0ec; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+:focus-visible, #warnings:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 .player {
   display: grid;
@@ -212,7 +212,12 @@ canvas:focus-visible { outline-offset: -3px; }
   overscroll-behavior: contain;
 }
 #library-status:empty { display: none; }
-#warnings { color: #805511; font-size: 13px; overflow-wrap: anywhere; }
+#warnings {
+  color: #805511;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  scroll-margin-top: calc(env(safe-area-inset-top) + 8px);
+}
 #save-versions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (width > 1100px) and (not (pointer: coarse)) {
@@ -221,161 +226,45 @@ canvas:focus-visible { outline-offset: -3px; }
 }
 
 .touch, .fullscreen-controls, #fullscreen-save-warning { display: none; }
-@media (max-width: 760px), (pointer: coarse), (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) {
-  main {
-    --controller-width: clamp(132px, 23%, 156px);
-    padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-      max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
-  }
-  header { margin-bottom: 12px; }
-  h1 { font-size: 20px; }
-  .player { grid-template-columns: minmax(0, 1fr); gap: 12px; }
-  .screen { padding: 6px; border-radius: 8px; }
-  .picture { max-width: min(100%, calc(max(96px, 100svh - 485px) * var(--nes-aspect))); }
-  .game-entry { grid-area: 3 / 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-  #change-cartridge { padding: 10px; font-size: 12px; }
-  .toolbar { gap: 4px; }
-  .toolbar button { padding: 7px 8px; }
-  #status { grid-area: 5 / 1; }
-  .touch { grid-area: 4 / 1; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .left-controls, .right-controls { display: grid; justify-items: center; grid-template-rows: 132px auto; gap: 8px; }
-  .touch button, .dpad { touch-action: none; user-select: none; -webkit-touch-callout: none; }
-  .touch button { min-width: 44px; min-height: 44px; padding: 0; font-weight: 650; }
-  .dpad {
-    display: grid;
-    grid-template: repeat(3, 44px) / repeat(3, 44px);
-    user-select: none;
-  }
-  .dpad button:nth-child(1) { grid-area: 1 / 2; }
-  .dpad button:nth-child(2) { grid-area: 2 / 1; }
-  .dpad button:nth-child(3) { grid-area: 2 / 3; }
-  .dpad button:nth-child(4) { grid-area: 3 / 2; }
-  .action-buttons { align-self: center; display: flex; align-items: center; gap: 8px; }
-  .action-buttons button { border-radius: 50%; background: #e5e8e2; }
-  .action-buttons button + button { transform: translateY(-12px); }
-  .touch .system { min-width: 72px; font-size: 12px; }
-  .left-controls .system { justify-self: end; }
-  .right-controls .system { justify-self: start; }
-  .touch button[data-active] { background: #285e4b; border-color: #285e4b; color: white; }
+/* The page below the touch player stays in normal scroll flow. */
+main:has([data-mobile]) {
+  display: flex;
+  flex-direction: column;
+  max-width: none;
+  padding: 0 0 max(12px, env(safe-area-inset-bottom));
 }
-@media (orientation: portrait) and (max-width: 460px) {
-  .toolbar:has(#state-controls:not([hidden])) :is(.playback-controls, .toolbar-settings) {
-    display: flex;
-    flex: 1 0 100%;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-  }
-  .toolbar:has(#state-controls:not([hidden])) .fullscreen-label { display: none; }
-  .toolbar:has(#state-controls:not([hidden])) .fullscreen-icon { display: inline; font-size: 17px; line-height: 1; }
-
-  @media (max-height: 600px) {
-    main { padding-block-start: max(6px, env(safe-area-inset-top)); }
-    header { margin-bottom: 4px; }
-    .player { row-gap: 4px; }
-    .screen { padding-block: 4px; }
-    #status { grid-area: 4 / 1; }
-    .touch { grid-area: 5 / 1; }
-  }
+main:has([data-mobile]) :is(header, .notices, .toolbar, .game-entry) {
+  margin-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right));
 }
-@media (max-width: 400px) {
-  :root { --notice-height: 48px; }
-  .toolbar button { padding-inline: 5px; font-size: 12px; }
-  #play { width: 54px; }
-  .toolbar #choose-state { inline-size: 86px; }
-  .toolbar #reset { width: 39px; padding-inline: 2px; }
-  .toolbar :is(#save-state, #load-state) { width: 36px; padding-inline: 2px; }
-  .toolbar:has(#state-controls:not([hidden])) #fullscreen { width: 26px; padding-inline: 0; }
-  .toolbar .options, .toolbar .options label { gap: 2px; }
-  .toolbar .options select { padding-inline: 2px; }
-  #volume { width: clamp(58px, 100vw - 264px, 96px); }
+main:has([data-mobile]) header { order: 1; margin-block: 12px 0; }
+main:has([data-mobile]) h1 { font-size: 20px; }
+main:has([data-mobile]) .controls-reference { top: auto; bottom: calc(100% + 4px); }
+main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; }
+main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
+.player:has([data-mobile]) {
+  --top: env(safe-area-inset-top);
+  --right: env(safe-area-inset-right);
+  --bottom: env(safe-area-inset-bottom);
+  --left: env(safe-area-inset-left);
+  --controller-height: clamp(304px, (100dvh - var(--top) - var(--bottom)) * .45, 380px);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
 }
-@media (orientation: portrait) and (max-width: 460px) {
-  .toolbar .options label { flex-direction: column; gap: 0; }
-  .toolbar .options select { min-height: 26px; padding: 2px 1px; font-size: 12px; }
-  #volume { width: clamp(36px, 100vw - 337px, 96px); }
+.player:has([data-pads-hidden]) { --controller-height: 154px; }
+.player:has([data-landscape]) { --controller-height: 0px; }
+.player:has([data-mobile]) .game-entry { grid-area: 2 / 1; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.player:has([data-mobile]) .toolbar { grid-area: 3 / 1; }
+.player:has([data-mobile]) #change-cartridge { padding: 10px; font-size: 13px; }
+/* Share the presentation row and center Open game in its safe video area. */
+.player:has([data-mobile]:not(:fullscreen) #empty:not([hidden])) .game-entry {
+  position: relative;
+  grid-area: 1 / 1;
+  place-self: center;
+  margin: var(--top) var(--right) calc(var(--bottom) + var(--controller-height)) var(--left);
+  grid-template-columns: auto;
 }
-@media (orientation: portrait) and (width < 374px),
-       (orientation: landscape) and (650px <= width < 700px) {
-  .toolbar { column-gap: 3px; }
-  .toolbar :is(#hold-rewind, #hold-speed, #mute) { width: 32px; }
-  .toolbar #speed-multiplier { width: 52px; }
-}
-@media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px),
-       (orientation: landscape) and (pointer: coarse) {
-  main { padding-block: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-bottom)); }
-  header { margin-bottom: 6px; }
-  .controls-reference { right: 50%; transform: translateX(50%); }
-  .player { grid-template-columns: var(--controller-width) minmax(0, 1fr) var(--controller-width); gap: 6px; }
-  .screen { grid-area: 1 / 2; padding: 0; background: transparent; }
-  .picture { max-width: min(100%, calc(max(96px, 100svh - 188px) * var(--nes-aspect))); }
-  .touch { display: contents; }
-  .left-controls { grid-area: 1 / 1 / 3 / 2; align-self: center; }
-  .right-controls { grid-area: 1 / 3 / 3 / 4; align-self: center; }
-  .game-entry { grid-area: 2 / 2; }
-  .toolbar { grid-area: 3 / 1 / 4 / -1; justify-content: center; }
-  .toolbar button { padding: 4px 6px; }
-  #volume { width: 64px; height: 34px; }
-  #status { grid-area: 4 / 1 / 5 / -1; text-align: center; }
-  @media (max-width: 760px) {
-    #play { width: 54px; }
-    .toolbar .fullscreen-label { display: none; }
-    .toolbar .fullscreen-icon { display: inline; font-size: 17px; line-height: 1; }
-    .toolbar #fullscreen { width: 28px; padding-inline: 0; }
-    .toolbar :is(#reset, #save-state, #load-state) { padding-inline: 3px; }
-    .toolbar .options { gap: 4px; }
-    .toolbar .options label { flex-direction: column; gap: 0; }
-    .toolbar .options select { min-height: 26px; padding: 2px; }
-    #volume { width: 48px; }
-  }
-  @media (width < 650px) {
-    .toolbar:has(#state-controls:not([hidden])) :is(.playback-controls, .toolbar-settings) {
-      display: flex;
-      flex: 1 0 100%;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: center;
-      gap: 4px;
-    }
-    .toolbar { row-gap: 2px; }
-    .picture { max-width: min(100%, calc(max(96px, 100svh - 222px) * var(--nes-aspect))); }
-  }
-}
-@media (orientation: landscape) and (max-width: 760px) and (max-height: 360px) {
-  main { padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
-  header { margin-bottom: 4px; }
-  .player { position: relative; gap: 4px; }
-  /* Overlay the picture column so notices stay above the toolbar and clear of the touch pads. */
-  .game-presentation:not(:fullscreen) #status {
-    position: absolute;
-    grid-area: 1 / 2 / 2 / 3;
-    inset: 0 0 auto;
-    z-index: 1;
-    height: auto;
-    border-radius: 8px;
-    background: var(--screen);
-    color: #e3e8eb;
-    pointer-events: none;
-  }
-  .game-presentation:not(:fullscreen) #status:not(:empty) { padding: 4px 8px; }
-  /* Keep the two toolbar groups compact at short heights. */
-  .toolbar button { font-size: 12px; }
-  #play { width: 54px; }
-  .toolbar #choose-state { inline-size: 92px; }
-  @media (width < 560px) {
-    .toolbar { column-gap: 3px; }
-    #play { width: 50px; padding-inline: 4px; }
-    .toolbar #choose-state { inline-size: 82px; }
-    .toolbar :is(#reset, #save-state, #load-state) { padding-inline: 2px; }
-    .toolbar .options { gap: 2px; }
-    .toolbar .options select { font-size: 12px; padding-inline: 1px; }
-    #volume { width: 48px; }
-    .game-entry { column-gap: 4px; }
-    .game-entry #save-data { padding-inline: 4px; white-space: nowrap; }
-    #change-cartridge { padding-inline: 6px; }
-    #cartridge-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  }
-}
+.player:has([data-mobile]:not(:fullscreen) #empty:not([hidden])) .cartridge-value,
+[data-mobile]:not(:fullscreen) #empty { display: none; }
 
 .game-presentation:fullscreen {
   display: grid;
@@ -391,13 +280,13 @@ canvas:focus-visible { outline-offset: -3px; }
   border-radius: 0;
   background: transparent;
 }
-.game-presentation:fullscreen .video-slot {
+.game-presentation:is(:fullscreen, [data-mobile]) .video-slot {
   display: grid;
   place-items: center;
   place-self: stretch;
   container-type: size;
 }
-.game-presentation:fullscreen .picture {
+.game-presentation:is(:fullscreen, [data-mobile]) .picture {
   width: min(100cqw, calc(100cqh * var(--nes-aspect)));
   max-width: none;
 }
@@ -423,13 +312,13 @@ canvas:focus-visible { outline-offset: -3px; }
 #hold-rewind[data-active], #hold-speed[data-active] { background: var(--accent); border-color: var(--accent); color: white; }
 .fullscreen-controls #save-data { width: 100px; max-width: none; }
 .fullscreen-controls #active-save-name { color: #c3cbd0; }
-.game-presentation:fullscreen #status {
+.game-presentation:fullscreen:not([data-mobile]) #status {
   grid-area: 4 / 1 / 5 / -1;
   align-self: start;
   color: #e3e8eb;
   text-align: center;
 }
-.game-presentation:fullscreen #fullscreen-save-warning {
+.game-presentation:is(:fullscreen, [data-mobile]) #fullscreen-save-warning {
   grid-area: 5 / 1 / 6 / -1;
   justify-self: center;
   display: flex;
@@ -445,7 +334,7 @@ canvas:focus-visible { outline-offset: -3px; }
   font-size: 13px;
 }
 #fullscreen-save-message { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
-#fullscreen-retry-save { min-height: 44px; padding: 6px 12px; color: #252b32; }
+#fullscreen-save-warning button { min-height: 44px; padding: 6px 12px; color: #252b32; }
 @media (max-width: 600px) {
   .fullscreen-controls .fullscreen-label { display: none; }
   .fullscreen-controls .fullscreen-icon { display: inline; font-size: 20px; line-height: 1; }
@@ -456,13 +345,6 @@ canvas:focus-visible { outline-offset: -3px; }
   .fullscreen-controls :is(#save-state, #load-state) { width: 44px; padding-inline: 3px; }
   .fullscreen-controls #save-data { width: 70px; padding-inline: 4px; white-space: nowrap; }
 }
-@media (pointer: coarse) {
-  .game-presentation:fullscreen {
-    padding-block: max(4px, env(safe-area-inset-top)) max(4px, env(safe-area-inset-bottom));
-  }
-  .game-presentation:fullscreen .touch { display: grid; grid-area: 2 / 1; margin-block-start: 4px; }
-}
-
 #bios-options { display: grid; gap: 4px; margin-top: 8px; }
 #bios-required { margin: 4px 0; font-size: 13px; }
 #disk-controls {
@@ -487,66 +369,8 @@ canvas:focus-visible { outline-offset: -3px; }
 #disk-controls button:hover:enabled { background: #353d45; }
 #disk-toggle { min-width: 60px; }
 #disk-status { width: 100px; }
-@media (max-width: 400px), (orientation: landscape) and (max-height: 600px) and (max-width: 760px) {
-  #disk-controls { gap: 3px; padding-inline: 2px; font-size: 12px; }
-  #disk-controls button, #disk-controls select { padding-inline: 4px; }
-  #disk-toggle { min-width: 44px; }
-  #disk-status {
-    display: grid;
-    align-content: center;
-    width: 72px;
-    line-height: 15px;
-    /* A wrapped drive status must not resize the video above it. */
-    min-block-size: 2lh;
-  }
-}
-@media (orientation: landscape) and (min-width: 560px) and (max-width: 760px) and (max-height: 360px) {
-  #disk-controls { flex-wrap: nowrap; }
-}
-@media (orientation: landscape) and (width < 560px) and (max-height: 360px) {
-  /* The selected option already names the disk and side. Keep the label for assistive technology. */
-  #disk-side-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  #disk-status { width: 64px; }
-  @media (width >= 500px) {
-    /* A second drive row would push the playback toolbar below the viewport. */
-    .game-presentation:not(:fullscreen) #disk-controls {
-      max-inline-size: 100%;
-      flex-wrap: nowrap;
-    }
-    .game-presentation:not(:fullscreen) #disk-status {
-      min-inline-size: 0;
-      overflow-wrap: anywhere;
-    }
-  }
-}
 .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
   max-width: min(100%, calc(max(160px, 100svh - 212px) * var(--nes-aspect)));
-}
-@media (max-width: 760px), (pointer: coarse), (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) {
-  .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
-    max-width: min(100%, calc(max(96px, 100svh - 532px) * var(--nes-aspect)));
-  }
-}
-@media (orientation: landscape) and (max-height: 600px) and (max-width: 1100px),
-       (orientation: landscape) and (pointer: coarse) {
-  .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
-    max-width: min(100%, calc(max(96px, 100svh - 237px) * var(--nes-aspect)));
-  }
-  @media (width < 650px) {
-    .game-presentation:not(:fullscreen) .screen:has(#disk-controls:not([hidden])) .picture {
-      max-width: min(100%, calc(max(96px, 100svh - 266px) * var(--nes-aspect)));
-    }
-  }
-}
-@media (pointer: coarse) {
-  #disk-controls button, #disk-controls select { min-height: 44px; }
 }
 #state-controls { display: flex; gap: 3px; align-items: stretch; }
 #choose-state { inline-size: 112px; padding: 3px 4px; line-height: 1.15; white-space: nowrap; }
@@ -600,135 +424,203 @@ canvas:focus-visible { outline-offset: -3px; }
   .state-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .state-list .state-option { grid-row: span 2; align-self: stretch; }
 }
-@media (max-width: 400px), (orientation: landscape) and (max-height: 600px) and (max-width: 1100px) {
-  #choose-state { inline-size: 96px; }
-}
-
-/* Touch landscape fullscreen. Container units exclude the four safe insets.
-   Only the D-pad (three 44px cells) constrains the centered picture. */
+/* The mobile grid has the same safe content box in the browser, installed
+   app and fullscreen. Only the D-pad constrains landscape picture width. */
 .side-tools, #attention { display: none; }
-.game-presentation:fullscreen[data-landscape] {
-  --side: 132px;
-  --top: env(safe-area-inset-top);
-  --right: env(safe-area-inset-right);
-  --bottom: env(safe-area-inset-bottom);
-  --left: env(safe-area-inset-left);
+.game-presentation[data-mobile] {
+  grid-area: 1 / 1;
+  position: relative;
+  display: grid;
+  height: 100dvh;
   padding: var(--top) var(--right) var(--bottom) var(--left);
+  background: #000;
   container-type: size;
-  grid-template: minmax(0, 1fr) / 1fr auto 1fr;
+  grid-template: minmax(0, 1fr) var(--controller-height) / repeat(2, minmax(0, 1fr));
+  grid-template-areas: "video video" ". .";
 }
-[data-landscape]:fullscreen .screen {
-  grid-area: 1 / 2;
+.game-presentation[data-landscape] {
+  --side: 132px;
+  grid-template: ". video ." minmax(0, 1fr) / 1fr auto 1fr;
+}
+.game-presentation[data-mobile] .screen {
+  grid-area: video;
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.game-presentation[data-landscape] .screen {
   width: min(100cqw - 2 * var(--side), 100cqh * var(--nes-aspect));
 }
-[data-landscape]:fullscreen .touch,
-[data-landscape]:fullscreen .fullscreen-controls { display: contents; }
-[data-landscape] :is(.left-controls, .right-controls) {
-  align-self: end;
+[data-mobile]:not(:fullscreen) [data-scale="1"] .picture { max-width: 256px; }
+[data-mobile]:not(:fullscreen) [data-scale="2"] .picture { max-width: 512px; }
+.game-presentation[data-mobile] .fullscreen-controls { display: none; }
+.game-presentation[data-mobile] .touch { display: contents; }
+[data-mobile] :is(.left-controls, .right-controls) {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) 132px auto;
+  justify-items: center;
+  min-width: 0;
   padding-bottom: 4px;
-  gap: 4px;
 }
-[data-landscape] :is(.left-controls, #left-tools) { grid-area: 1 / 1; }
-[data-landscape] :is(.right-controls, #right-tools) { grid-area: 1 / 3; }
-[data-landscape] .right-controls { grid-template-rows: 68px 44px; }
-[data-landscape] .action-buttons button { width: 52px; height: 52px; transform: translateY(6px); }
-[data-landscape] .action-buttons button + button { transform: translateY(-6px); }
-[data-landscape] .system { justify-self: center; }
-[data-landscape] .side-tools {
+[data-mobile] .right-controls { grid-template-rows: minmax(0, 1fr) 68px auto; }
+[data-landscape] .left-controls { grid-area: 1 / 1; }
+[data-landscape] .right-controls { grid-area: 1 / 3; }
+.touch [data-pad], .dpad { touch-action: none; user-select: none; -webkit-touch-callout: none; }
+.touch [data-pad] { min-width: 44px; min-height: 44px; padding: 0; font-weight: 650; }
+.dpad {
+  display: grid;
+  grid-template: repeat(3, 44px) / repeat(3, 44px);
+  user-select: none;
+}
+.dpad button:nth-child(1) { grid-area: 1 / 2; }
+.dpad button:nth-child(2) { grid-area: 2 / 1; }
+.dpad button:nth-child(3) { grid-area: 2 / 3; }
+.dpad button:nth-child(4) { grid-area: 3 / 2; }
+.action-buttons { align-self: center; display: flex; align-items: center; gap: 8px; }
+.action-buttons button { border-radius: 50%; background: #e5e8e2; width: 52px; height: 52px; transform: translateY(6px); }
+.touch .system {
+  min-width: 84px;
+  font-size: 12px;
+  margin-top: 24px;
+  border-radius: 24px;
+  border-color: #89969d;
+  background: #313d45;
+  color: #fff;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+}
+.touch .system:enabled:hover { background: #43525b; }
+.touch button[data-pad][data-active] { background: #285e4b; border-color: #285e4b; color: white; }
+.action-buttons button + button { transform: translateY(-6px); }
+
+/* Each stack is independently measured by fitTools(). The final 6px
+   separates the last tool row from the gameplay buttons. */
+[data-mobile] .side-tools {
   display: flex;
   flex-direction: column;
   justify-content: space-evenly;
   align-items: center;
   gap: 6px;
-  min-width: 0;
+  width: 100%;
+  margin-bottom: 6px;
   min-height: 0;
   container-type: inline-size;
-  /* Keep clear of the 132px D-pad, Select, and their gaps below. */
-  margin-bottom: 190px;
 }
-[data-landscape] #right-tools { margin-bottom: 126px; }
-[data-landscape] :is(.tool-row, #state-controls, #speed-controls, .sound) {
+[data-mobile] .side-tools > *,
+[data-mobile] .side-tools #state-controls,
+[data-mobile] .side-tools .sound {
   display: flex;
+  flex: none;
   gap: 6px;
   align-items: center;
   justify-content: center;
   flex-wrap: wrap;
   width: min(100%, 200px);
 }
-[data-landscape] .side-tools :is(.tool-row, .sound):not(:has(button)) { display: none; }
-[data-landscape] .side-tools :is(button, select, #volume) {
+[data-mobile] .side-tools :is(.tool-row, .sound):not(:has(button:not([hidden]))) { display: none; }
+[data-mobile] .side-tools :is(button, select, #volume) {
   height: 44px;
   min-width: 44px;
   padding: 0 3px;
   border: 1px solid #727c82;
   border-radius: 8px;
+  background: #20262b;
+  color: white;
+  font-size: 13px;
 }
-[data-landscape] .side-tools #choose-state { flex: 1 1 78px; max-width: 112px; font-size: 12px; }
-[data-landscape]:has(#state-controls[hidden]) #choose-state { display: none; }
-[data-landscape] #state-target { white-space: normal; text-wrap: balance; max-height: 2lh; }
-[data-landscape] .side-tools #save-data { width: 76px; padding-inline: 3px; }
-[data-landscape] .side-tools :is(#save-state, #load-state, #more-controls) { width: clamp(44px, 100cqw / 2 - 6px, 76px); }
-[data-landscape] #targets > #state-controls { width: 96px; }
-[data-landscape] #targets :is(#save-state, #load-state) { width: 45px; }
-[data-landscape] .side-tools #save-state { border-color: #6fbfa1; color: #b5efd8; }
-[data-landscape] .side-tools #mute { display: grid; place-items: center; }
-[data-landscape] .side-tools #volume { width: min(124px, 100cqw - 56px); border: none; padding: 0; accent-color: #6fbfa1; }
-[data-landscape] #speed-controls { flex-wrap: wrap-reverse; }
-[data-landscape] #speed-multiplier { width: 66px; font-size: 12px; }
-[data-landscape] #hold-rewind, [data-landscape] #hold-speed { width: clamp(44px, 100cqw / 2 - 6px, 60px); }
-@container (166px <= width < 198px) {
-  [data-landscape] :is(#hold-rewind, #hold-speed) { width: calc(50cqw - 39px); }
+[data-mobile] .side-tools button:hover:enabled { background: #353d45; }
+[data-mobile] .side-tools #choose-state { flex: 1 1 78px; max-width: 112px; font-size: 12px; }
+[data-mobile]:has(#state-controls[hidden]) #choose-state { display: none; }
+[data-mobile] #state-target { white-space: normal; text-wrap: balance; max-height: 2lh; }
+[data-mobile] .side-tools #save-data { width: 72px; max-width: none; font-size: 12px; }
+[data-mobile] .side-tools #active-save-name { color: #c3cbd0; }
+[data-mobile] .side-tools :is(#save-state, #load-state, #more-controls) { width: clamp(44px, 50cqw - 6px, 76px); }
+[data-mobile] .tool-row > #state-controls { width: 94px; }
+[data-mobile] .tool-row :is(#save-state, #load-state) { width: 44px; }
+[data-mobile] .side-tools :is(#play, #reset) { width: 50px; font-size: 12px; }
+[data-mobile] .side-tools #targets #play { width: 48px; }
+[data-mobile] #playback:has(#state-controls) { order: 1; }
+[data-mobile] #playback #play { order: -1; }
+[data-mobile] .side-tools #speed-controls button[data-active] { background: var(--accent); border-color: var(--accent); }
+[data-mobile] .side-tools #save-state { border-color: #6fbfa1; color: #b5efd8; }
+[data-mobile] .side-tools #mute { display: grid; place-items: center; width: 44px; padding: 0; }
+[data-mobile] .side-tools #volume { width: min(124px, 100cqw - 56px); background: transparent; border: none; padding: 0; accent-color: #6fbfa1; }
+@container (width < 94px) {
+  [data-mobile] .side-tools #volume { width: 100%; }
 }
-@container (height < 220px) {
-  /* Four 44px rows on the right share the remaining height between
-     three gaps and the bottom edge. Keep the D-pad and Select aligned. */
-  [data-landscape] :is(.left-controls, .right-controls, #right-tools) {
-    --compact-gap: clamp(0px, (100cqh - 176px) / 4, 4px);
-    gap: var(--compact-gap);
+[data-mobile] #navigation:has(.sound) #more-controls { width: 44px; }
+[data-mobile] #navigation .sound { width: auto; }
+[data-mobile] #navigation #volume { width: min(50px, 100cqw - 150px); }
+[data-mobile] .side-tools #speed-controls { flex-wrap: wrap-reverse; column-gap: 4px; }
+[data-mobile] #speed-multiplier { width: 60px; font-size: 12px; }
+[data-mobile] .side-tools :is(#hold-rewind, #hold-speed) { width: clamp(44px, 50cqw - 6px, 60px); }
+[data-mobile] .side-tools #speed-controls:has(select) button { width: clamp(44px, 50cqw - 35px, 60px); }
+/* Swap buttons on the same frame as native fullscreen, before fullscreenchange. */
+[data-mobile]:fullscreen #fullscreen,
+[data-mobile]:not(:fullscreen) #exit-fullscreen,
+[data-mobile] .fullscreen-label { display: none; }
+[data-mobile] .fullscreen-icon { display: inline; font-size: 20px; }
+[data-mobile] :is(#fullscreen, #exit-fullscreen) { width: 44px; }
+[data-mobile] :focus-visible { outline-offset: -3px; }
+@container (292px <= height < 304px) {
+  /* Recover up to 12px to fit a second row of save controls. */
+  [data-landscape] .system { margin-top: calc(100cqh - 280px); }
+}
+@container (height < 254px) {
+  /* A 44px quick-save row needs 254px with the full gap and bottom padding. */
+  [data-landscape] .system { margin-top: clamp(12px, 100cqh - 228px, 24px); }
+  [data-landscape] :is(.left-controls, .right-controls) { padding-bottom: 2px; }
+}
+@container (height < 240px) {
+  /* Four 44px rows must fit even in a 180px safe rectangle. */
+  [data-landscape] :is(.left-controls, .right-controls) {
+    --tight: clamp(0px, (100cqh - 176px) / 6, 6px);
+    padding-bottom: var(--tight);
   }
-  [data-landscape] :is(.left-controls, .right-controls) { padding-bottom: var(--compact-gap); }
-  [data-landscape] .right-controls { grid-template-rows: 44px 44px; }
-  [data-landscape] .touch .action-buttons button { width: 44px; height: 44px; transform: none; }
-  [data-landscape]:not([data-pads-hidden]) #right-tools { margin-bottom: calc(88px + 3 * var(--compact-gap)); }
+  [data-landscape] .system { margin-top: calc(3 * var(--tight)); }
+  [data-landscape] .side-tools { margin-bottom: var(--tight); gap: var(--tight); }
+  [data-landscape] .right-controls { grid-template-rows: minmax(0, 1fr) 44px auto; }
+  [data-landscape] .action-buttons button { width: 44px; height: 44px; transform: none; }
+  [data-landscape] .side-tools :is(#navigation, #speed-controls, #state-controls, #targets) { row-gap: var(--tight); }
 }
-[data-landscape] .fullscreen-label { display: none; }
-[data-landscape] .fullscreen-icon { display: inline; font-size: 20px; }
-[data-landscape] #exit-fullscreen { width: 44px; }
-[data-landscape] :focus-visible { outline-offset: -3px; }
-.game-presentation:fullscreen[data-pads-hidden] { --side: 44px; }
-[data-pads-hidden]:fullscreen .touch { display: none; }
-[data-pads-hidden] :is(#left-tools, #right-tools) { margin-bottom: 0; }
 
-[data-landscape]:fullscreen > #status:not(:empty) {
+.game-presentation[data-pads-hidden] { --side: 44px; }
+[data-pads-hidden] :is(.left-controls, .right-controls) { grid-template-rows: minmax(0, 1fr); padding: 0; }
+[data-pads-hidden] :is(.dpad, .action-buttons, .system) { display: none; }
+[data-pads-hidden] .side-tools { margin-bottom: 0; }
+
+[data-mobile] > #status:not(:empty) {
   position: absolute;
-  inset: var(--top) var(--right) auto var(--left);
-  grid-area: auto;
+  grid-area: video;
+  inset: 0 0 auto;
   margin-inline: auto;
   width: fit-content;
-  max-width: min(75%, 380px);
+  max-width: min(100%, 380px);
   height: auto;
-  max-height: 35%;
+  max-height: min(100%, 6lh);
   padding: 4px 8px;
   border-radius: 8px;
   background: #10161bef;
+  color: #e3e8eb;
   pointer-events: none;
 }
-[data-landscape]:fullscreen > #status[data-expired] { opacity: 0; }
-[data-landscape] > #status:empty { display: none; }
-[data-landscape]:has(#fullscreen-save-warning:not([hidden]), #status[data-persistent]) #more-controls {
+[data-mobile] > #status[data-expired] { opacity: 0; }
+[data-mobile] > #status:empty { display: none; }
+[data-mobile]:has(#fullscreen-save-warning:not([hidden]), #status[data-persistent]) #more-controls {
   background: #693710;
   border-color: #ffc277;
   font-size: 12px;
   padding: 0;
 }
-[data-landscape]:has(#fullscreen-save-warning:not([hidden]), #status[data-persistent]) #attention { display: inline; }
-[data-landscape] .save-dialog {
+[data-mobile]:has(#fullscreen-save-warning:not([hidden]), #status[data-persistent]) #attention { display: inline; }
+[data-mobile] .save-dialog {
   inset: var(--top) var(--right) var(--bottom) var(--left);
   max-width: calc(100vw - var(--left) - var(--right) - 12px);
   max-height: calc(100dvh - var(--top) - var(--bottom) - 12px);
   overflow: auto;
 }
-[data-landscape] .state-list { flex-shrink: 0; overflow: visible; }
+[data-mobile] .state-list { flex-shrink: 0; overflow: visible; }
 /* Only the controls scroll. Keep short confirmations within the Close button's height. */
 #player-menu[open] {
   display: grid;
@@ -738,12 +630,13 @@ canvas:focus-visible { outline-offset: -3px; }
   gap: 8px;
 }
 #player-menu .save-dialog-header { flex-wrap: nowrap; }
-#player-menu #status { height: auto; max-height: 3lh; color: var(--muted); text-align: left; }
+#player-menu #status { grid-area: auto; height: auto; max-height: 3lh; color: var(--muted); text-align: left; }
 #player-menu #status:empty { display: none; }
 #menu-body { display: grid; grid-auto-rows: max-content; gap: 8px; overflow: auto; }
+#menu-body :is(button, select, #volume) { min-height: 44px; }
 #player-menu #fullscreen-save-warning { grid-area: auto; }
 #menu-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#menu-options :is(button, select, #volume) { min-width: 44px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px; }
+#menu-options :is(button, select, #volume) { min-width: 44px; border: 1px solid var(--border); border-radius: 8px; }
 #menu-options label { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 #menu-options label:not(:has(input, select)) { display: none; }
 #menu-options #volume { width: 108px; border: none; }
@@ -752,3 +645,4 @@ canvas:focus-visible { outline-offset: -3px; }
 #menu-options #choose-state { font-size: 13px; }
 #menu-options #state-target { height: 2lh; }
 #menu-options #save-data { max-width: 120px; }
+#menu-options #active-save-name { font-size: inherit; }
