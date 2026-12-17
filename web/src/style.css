@@ -748,4 +748,7 @@ canvas:focus-visible { outline-offset: -3px; }
 #menu-options label:not(:has(input, select)) { display: none; }
 #menu-options #volume { width: 108px; border: none; }
 #menu-options #mute { padding: 4px; }
+/* Reserve both timestamp lines so saving a new state cannot push the actions out of view. */
+#menu-options #choose-state { font-size: 13px; }
+#menu-options #state-target { height: 2lh; }
 #menu-options #save-data { max-width: 120px; }

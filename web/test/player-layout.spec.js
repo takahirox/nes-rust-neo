@@ -351,12 +351,16 @@ test.describe('landscape fullscreen gutters', () => {
 
   // Resize the emulated screen without asking the window manager to resize
   // the fullscreen browser window. Exercise both notch positions.
-  async function rotate(client, width, height, left = 0, right = 0, bottom = 0, top = 0) {
+  async function setScreen(client, width, height, right = 0) {
     await client.send('Emulation.setDeviceMetricsOverride', {
       width, height, deviceScaleFactor: 1, mobile: true,
       screenOrientation: width < height ? { type: 'portraitPrimary', angle: 0 }
         : right ? { type: 'landscapeSecondary', angle: 270 } : { type: 'landscapePrimary', angle: 90 },
     });
+  }
+
+  async function rotate(client, width, height, left = 0, right = 0, bottom = 0, top = 0) {
+    await setScreen(client, width, height, right);
     await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
 
@@ -453,12 +457,21 @@ test.describe('landscape fullscreen gutters', () => {
     }
   });
 
-  async function openCompactDiskMenu(page, context, inset) {
+  async function openCompactDiskMenu(page, context, inset, timing = 'before') {
     await openGame(page, true);
     const client = await context.newCDPSession(page);
     await page.locator('#fullscreen').tap();
     await expect(page.locator(':fullscreen #save-state')).toBeVisible();
-    await rotate(client, 480, 240, 0, 0, inset, inset);
+    const applyInsets = () => client.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: inset, bottom: inset, left: 0, right: 0 },
+    });
+    if (timing === 'before') await applyInsets();
+    await setScreen(client, 480, 240);
+    if (timing === 'after') {
+      // Let the quick actions occupy the gutter before the insets move them into More.
+      await expect(page.locator('#left-tools #state-controls')).toBeVisible();
+      await applyInsets();
+    }
     await expect(page.locator('#player-menu #state-controls')).toBeAttached();
     await page.locator('#more-controls').tap();
     await expect(page.locator('#close-menu')).toBeFocused();
@@ -494,24 +507,29 @@ test.describe('landscape fullscreen gutters', () => {
     }
   });
 
-  for (const inset of [24, 30]) {
-    test(`scrolled More shows Save and Load feedback with ${inset}px safe insets`, async ({ page, context }) => {
-      await openCompactDiskMenu(page, context, inset);
+  for (const [inset, timing] of [[24, 'before'], [24, 'after'], [30, 'before'], [30, 'after']]) {
+    test(`scrolled More shows Save and Load feedback with ${inset}px safe insets ${timing} rotation`, async ({ page, context }) => {
+      await openCompactDiskMenu(page, context, inset, timing);
       const picture = await page.locator('canvas').boundingBox();
       const status = page.locator('#player-menu #status');
       const scroller = page.locator('#menu-body');
+      const scroll = await scroller.evaluate(element => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      });
+      expect(scroll).toBeGreaterThan(0);
+      const picker = page.locator('#player-menu #choose-state');
+      await checkUnobstructed(picker);
+      const pickerBounds = await picker.boundingBox();
       for (const [id, message] of [['save-state', 'State saved.'], ['load-state', 'State loaded.']]) {
         const action = page.locator(`#player-menu #${id}`);
-        const scroll = await scroller.evaluate(element => {
-          element.scrollTop = element.scrollHeight;
-          return element.scrollTop;
-        });
-        expect(scroll).toBeGreaterThan(0);
         await checkUnobstructed(action);
         await action.tap();
         await expect(status).toHaveText(message);
         await checkUnobstructed(status);
-        await checkUnobstructed(action);
+        await checkUnobstructed(page.locator('#save-state'));
+        await checkUnobstructed(page.locator('#load-state'));
+        expect(await picker.boundingBox()).toEqual(pickerBounds);
         expect(await scroller.evaluate(element => element.scrollTop)).toBe(scroll);
         expect(await page.locator('canvas').boundingBox()).toEqual(picture);
       }
