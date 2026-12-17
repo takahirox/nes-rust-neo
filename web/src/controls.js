@@ -3,12 +3,31 @@ const keys = new Map([
   ['ArrowUp', 16], ['ArrowDown', 32], ['ArrowLeft', 64], ['ArrowRight', 128],
 ]);
 
+// Clockwise in screen coordinates, starting at Right. Each sector spans 45°.
+const sectors = [128, 128 | 32, 32, 32 | 64, 64, 64 | 16, 16, 16 | 128];
+
+export function joystickMask(x, y, previous = 0) {
+  // Engage at 14 CSS pixels, release below 10. Keep a held direction
+  // for another 5° across either boundary, including the wrap at Left.
+  if (Math.hypot(x, y) < (previous ? 10 : 14)) return 0;
+  const angle = Math.atan2(y, x) * 180 / Math.PI;
+  if (previous) {
+    const delta = Math.abs(angle - sectors.indexOf(previous) * 45) % 360;
+    if (Math.min(delta, 360 - delta) <= 27.5) return previous;
+  }
+  return sectors[(Math.round(angle / 45) + 8) % 8];
+}
+
 export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
   const keyboard = new Set();
   const pointers = new Map();
   const keyboardButtons = new Set();
   const buttons = [...panel.querySelectorAll('[data-pad]')];
   const dpad = panel.querySelector('#dpad');
+  const base = dpad.querySelector('.stick-base');
+  const knob = base.querySelector('.stick-knob');
+  let touchEnabled = false;
+  let stick;
   const blockedPads = new Set();
   const standard = pad => pad?.mapping === 'standard';
 
@@ -106,9 +125,25 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   const rewindHold = hold(rewind);
   const modifiers = [speedHold, rewindHold];
 
+  function resetStick() {
+    stick = undefined;
+    dpad.removeAttribute('data-held');
+    dpad.removeAttribute('data-active');
+    base.style.left = '';
+    base.style.top = '';
+    knob.style.transform = '';
+  }
+
+  function clearTouches() {
+    // Leave native capture in place until lift so an old contact cannot
+    // land on another control. Ignore further moves from that contact.
+    pointers.clear();
+    resetStick();
+  }
+
   function clear() {
     keyboard.clear();
-    pointers.clear();
+    clearTouches();
     keyboardButtons.clear();
     const pads = Array.from(connectedPads());
     for (const pad of pads) {
@@ -118,6 +153,8 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     for (const button of buttons) button.removeAttribute('data-active');
   }
   window.addEventListener('blur', clear);
+  window.screen.orientation?.addEventListener('change', clear);
+  window.addEventListener('resize', clearTouches);
   window.addEventListener('gamepaddisconnected', event => {
     const { index } = event.gamepad;
     blockedPads.delete(index);
@@ -155,18 +192,62 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     return true;
   }
   function start(target, event, mask) {
-    if (!enabled() || !capture(target, event)) return;
+    if (!touchEnabled || !enabled() || !capture(target, event)) return false;
     pointers.set(event.pointerId, mask);
     gesture();
+    return true;
   }
-  function release(event) { pointers.delete(event.pointerId); }
+  function release(pointerId) {
+    pointers.delete(pointerId);
+    if (stick?.id === pointerId) resetStick();
+  }
+  function checkStickLayout() {
+    if (!stick) return;
+    // Safe insets can move the pad without a resize or a pointer move.
+    const { rect, id } = stick;
+    const current = dpad.getBoundingClientRect();
+    if (current.left !== rect.left || current.top !== rect.top ||
+        current.width !== rect.width || current.height !== rect.height) {
+      release(id);
+    }
+  }
+  function moveStick(event) {
+    const { id, x, y, rect } = stick;
+    const dx = event.clientX - x;
+    const dy = event.clientY - y;
+    const mask = joystickMask(dx, dy, pointers.get(id));
+    pointers.set(id, mask);
+    dpad.toggleAttribute('data-active', Boolean(mask));
+
+    // Limit only the artwork. Keep the true origin even at a floating
+    // edge, and keep the knob center inside the pad on long drags.
+    const scale = 40 / Math.max(40, Math.hypot(dx, dy));
+    const left = Math.max(rect.left - x, Math.min(rect.right - x, dx * scale));
+    const top = Math.max(rect.top - y, Math.min(rect.bottom - y, dy * scale));
+    knob.style.transform = `translate(${left}px, ${top}px)`;
+  }
   panel.addEventListener('contextmenu', event => event.preventDefault());
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    panel.addEventListener(type, release);
+    panel.addEventListener(type, event => release(event.pointerId));
   }
-  dpad.addEventListener('pointerdown', event => start(dpad, event, direction(event)));
+  dpad.addEventListener('pointerdown', event => {
+    if (dpad.dataset.input === 'dpad') return start(dpad, event, direction(event));
+    if (stick || !start(dpad, event, 0)) return;
+    const rect = dpad.getBoundingClientRect();
+    const floating = dpad.dataset.input === 'floating';
+    const x = floating ? event.clientX : rect.left + rect.width / 2;
+    const y = floating ? event.clientY : rect.top + rect.height / 2;
+    stick = { id: event.pointerId, x, y, rect };
+    base.style.left = `${x - rect.left}px`;
+    base.style.top = `${y - rect.top}px`;
+    dpad.setAttribute('data-held', '');
+    moveStick(event);
+  });
   dpad.addEventListener('pointermove', event => {
-    if (pointers.has(event.pointerId)) pointers.set(event.pointerId, direction(event));
+    if (stick?.id === event.pointerId) moveStick(event);
+    else if (dpad.dataset.input === 'dpad' && pointers.has(event.pointerId)) {
+      pointers.set(event.pointerId, direction(event));
+    }
   });
   for (const button of buttons) {
     const mask = Number(button.dataset.pad);
@@ -205,12 +286,27 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
 
   return {
     clear,
-    setEnabled(value, canRewind) {
+    setDirectionalInput(input) {
+      if (dpad.dataset.input === input) return;
+      clear();
+      dpad.dataset.input = input;
+      // With the D-pad buttons hidden, give Chromium a click target here
+      // so it won't redirect wide edge touches to a nearby button before pointerdown.
+      dpad.onclick = input === 'dpad' ? null : event => event.preventDefault();
+      dpad.ariaLabel = input === 'dpad' ? 'Directional pad' : input === 'fixed' ? 'Fixed joystick' : 'Floating joystick';
+    },
+    setEnabled(value, canRewind, rewinding) {
       speedHold.setEnabled(value);
       rewindHold.setEnabled(canRewind);
-      for (const button of buttons) button.disabled = !value;
+      touchEnabled = value && !rewinding;
+      // Busy operations like quick-save block new touches but can preserve
+      // existing ones. Other interruptions explicitly clear input in main.
+      if (rewinding) clearTouches();
+      dpad.ariaDisabled = String(!touchEnabled);
+      for (const button of buttons) button.disabled = !touchEnabled;
     },
     sample() {
+      checkStickLayout();
       let local = 0;
       for (const key of keyboard) local |= keys.get(key);
       for (const mask of pointers.values()) local |= mask;

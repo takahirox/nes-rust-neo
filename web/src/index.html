@@ -29,7 +29,7 @@
                 <dt>Hold <kbd>R</kbd></dt><dd>Rewind</dd>
                 <dt>Hold <kbd>F</kbd></dt><dd>Change speed</dd>
               </dl>
-              <p>Slide across the touch D-pad for diagonals. On touch screens, use More for disk controls, messages and settings that do not fit beside the game. Standard gamepads work.</p>
+              <p>Slide across the D-pad for diagonals. In More, choose Directional input to try a fixed joystick or a floating one that starts where you touch. More also has disk controls, messages and settings that do not fit beside the game. Standard gamepads work.</p>
               <p>Hold the rewind button, R, or the first gamepad’s left shoulder (LB/L) to watch recent play in reverse, even in fullscreen. Release to keep the displayed point and its in-game progress. Sound plays backward during rewind. A paused game stays paused on release.</p>
               <p>Choose a speed multiplier, then hold the speed button, F, or the first gamepad’s right shoulder (RB/R). Sound changes speed and pitch with the game, including in fullscreen. Mute and volume apply at all speeds and during rewind.</p>
               <p>Use Save state to choose a snapshot, then Save or Load. Save data manages separate in-game progress for cartridges with a battery and FDS games. These controls are also available in fullscreen. Export backups before clearing browser data.</p>
@@ -86,11 +86,12 @@
                 <div id="playback" class="tool-row"></div>
                 <div id="targets" class="tool-row"></div>
               </div>
-              <div id="dpad" class="dpad" role="group" aria-label="Directional pad">
+              <div id="dpad" class="dpad" data-input="dpad" role="group" aria-label="Directional pad">
                 <button type="button" data-pad="16" aria-label="Up">▲</button>
                 <button type="button" data-pad="64" aria-label="Left">◀</button>
                 <button type="button" data-pad="128" aria-label="Right">▶</button>
                 <button type="button" data-pad="32" aria-label="Down">▼</button>
+                <div class="stick-base" aria-hidden="true"><span class="stick-knob"></span></div>
               </div>
               <button class="system" type="button" data-pad="4">Select</button>
             </div>
@@ -211,6 +212,13 @@
               </select></label>
               <label>Display <select id="display">
                 <option value="crt">CRT</option><option value="pixel">Pixel</option>
+              </select></label>
+            </div>
+            <div id="control-settings" role="group" aria-label="Controls">
+              <label>Directional input <select id="directional-input">
+                <option value="dpad">D-pad</option>
+                <option value="fixed">Fixed joystick</option>
+                <option value="floating">Floating joystick</option>
               </select></label>
             </div>
           </div>
