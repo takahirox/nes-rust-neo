@@ -680,9 +680,16 @@ canvas:focus-visible { outline-offset: -3px; }
   [data-landscape] :is(#hold-rewind, #hold-speed) { width: calc(50cqw - 39px); }
 }
 @container (height < 220px) {
+  /* Four 44px rows on the right share the remaining height between
+     three gaps and the bottom edge. Keep the D-pad and Select aligned. */
+  [data-landscape] :is(.left-controls, .right-controls, #right-tools) {
+    --compact-gap: clamp(0px, (100cqh - 176px) / 4, 4px);
+    gap: var(--compact-gap);
+  }
+  [data-landscape] :is(.left-controls, .right-controls) { padding-bottom: var(--compact-gap); }
   [data-landscape] .right-controls { grid-template-rows: 44px 44px; }
-  [data-landscape] .action-buttons button { width: 44px; height: 44px; transform: none; }
-  [data-landscape]:not([data-pads-hidden]) #right-tools { margin-bottom: 102px; }
+  [data-landscape] .touch .action-buttons button { width: 44px; height: 44px; transform: none; }
+  [data-landscape]:not([data-pads-hidden]) #right-tools { margin-bottom: calc(88px + 3 * var(--compact-gap)); }
 }
 [data-landscape] .fullscreen-label { display: none; }
 [data-landscape] .fullscreen-icon { display: inline; font-size: 20px; }

@@ -1,6 +1,6 @@
 const get = id => document.getElementById(id);
 
-export function setupFullscreen({ presentation, canvas, pads, notice, saveControls, loaded }) {
+export function setupFullscreen({ presentation, canvas, pads, notice, saveControls, syncWarnings, loaded }) {
   const fullscreen = get('fullscreen');
   const exit = get('exit-fullscreen');
   const states = get('state-controls');
@@ -79,6 +79,7 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
     observer.disconnect();
     const wasSideways = presentation.hasAttribute('data-landscape');
     presentation.toggleAttribute('data-landscape', sideways);
+    syncWarnings();
     if (sideways) {
       right.append(speed);
       menu.querySelector('.save-dialog-header').after(warning, disk);

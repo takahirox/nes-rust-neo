@@ -351,18 +351,18 @@ test.describe('landscape fullscreen gutters', () => {
 
   // Resize the emulated screen without asking the window manager to resize
   // the fullscreen browser window. Exercise both notch positions.
-  async function rotate(client, width, height, left = 0, right = 0, bottom = 0) {
+  async function rotate(client, width, height, left = 0, right = 0, bottom = 0, top = 0) {
     await client.send('Emulation.setDeviceMetricsOverride', {
       width, height, deviceScaleFactor: 1, mobile: true,
       screenOrientation: width < height ? { type: 'portraitPrimary', angle: 0 }
         : right ? { type: 'landscapeSecondary', angle: 270 } : { type: 'landscapePrimary', angle: 90 },
     });
-    await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left, right, bottom } });
+    await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
 
-  async function checkFit(page, width, height, left = 0, right = 0, bottom = 0, pads = true) {
+  async function checkFit(page, width, height, left = 0, right = 0, bottom = 0, top = 0, pads = true) {
     const usable = width - left - right;
-    const available = height - bottom;
+    const available = height - top - bottom;
     const expected = Math.min(usable - (pads ? 264 : 88), available * 256 / 240);
     await expect.poll(async () => (await page.locator('canvas').boundingBox()).width).toBeCloseTo(expected, 1);
     const { targets, scroll } = await layout(page);
@@ -370,14 +370,14 @@ test.describe('landscape fullscreen gutters', () => {
     expect(scroll).toEqual([0, 0]);
     expect(h).toBeCloseTo(w * 240 / 256, 1);
     expect(x + w / 2).toBeCloseTo(left + usable / 2, 1);
-    expect(y + h / 2).toBeCloseTo(available / 2, 1);
+    expect(y + h / 2).toBeCloseTo(top + available / 2, 1);
     const boxes = [];
     for (const [name, { rect, receivesTouch }] of Object.entries(targets)) {
       if (['.picture', '#dpad', 'canvas'].includes(name)) continue;
       const [a, b, size, tall] = rect;
       expect(receivesTouch, name).toBe(true);
       expect(Math.min(size, tall), name).toBeGreaterThanOrEqual(44);
-      expect(a >= left && b >= 0 && a + size <= width - right && b + tall <= available, name).toBe(true);
+      expect(a >= left && b >= top && a + size <= width - right && b + tall <= height - bottom, name).toBe(true);
       expect(a + size <= x || a >= x + w, name).toBe(true);
       for (const [other, [ox, oy, ow, oh]] of boxes) {
         expect(a >= ox + ow || a + size <= ox || b >= oy + oh || b + tall <= oy, name + ' / ' + other).toBe(true);
@@ -390,7 +390,9 @@ test.describe('landscape fullscreen gutters', () => {
     if (pads) {
       expect(targets['#dpad'].rect[0]).toBeLessThan(x);
       expect(targets['[data-pad="1"]'].rect[0]).toBeGreaterThanOrEqual(x + w);
-      for (const id of ['#save-state', '#load-state']) expect(targets[id].rect[0]).toBeLessThan(x);
+      if (available >= 190 + 44) {
+        for (const id of ['#save-state', '#load-state']) expect(targets[id].rect[0]).toBeLessThan(x);
+      }
     }
     return targets;
   }
@@ -434,6 +436,81 @@ test.describe('landscape fullscreen gutters', () => {
     await expect(page.locator('.toolbar #mute')).toBeVisible();
     expect(await page.locator('canvas').boundingBox()).toEqual(portrait);
   });
+
+  test('short safe heights keep each gameplay target clear of the holds', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    for (const inset of [24, 30]) {
+      const size = [480, 240, 0, 0, inset, inset];
+      await rotate(client, ...size);
+      await expect(page.locator('#player-menu #state-controls')).toBeAttached();
+      const targets = await checkFit(page, ...size);
+      for (const mask of [1, 2, 4, 8, 16, 32, 64, 128]) {
+        expect(targets[`[data-pad="${mask}"]`]).toBeDefined();
+      }
+    }
+  });
+
+  for (const failure of ['checkpoint', 'session']) {
+    test(`More keeps a failed ${failure} visible until retry succeeds without resizing the picture`, async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 360 });
+      await openGame(page, false);
+      // Pause to prevent periodic checkpoints from racing the manual retries.
+      await page.locator('#play').tap();
+      await page.locator('#fullscreen').tap();
+      const more = page.locator('#more-controls');
+      const indicator = more.locator('#attention');
+      const warning = page.locator('#player-menu #fullscreen-save-message');
+      const retry = page.locator('#fullscreen-retry-save');
+      await expect(more).toBeVisible();
+      await expect(indicator).toBeHidden();
+      const picture = await page.locator('canvas').boundingBox();
+      await page.evaluate(failure => {
+        window.failedWrites = 0;
+        const fail = () => {
+          window.failedWrites++;
+          throw new DOMException('Full', 'QuotaExceededError');
+        };
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          if (window.failure === 'checkpoint' && this.name === 'snapshots' && args[1] === 'resume') fail();
+          return put.apply(this, args);
+        };
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (window.failure === 'session' && key === 'nes-rust-neo/session-v1') fail();
+          return setItem.call(this, key, value);
+        };
+        window.failure = failure;
+        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      }, failure);
+      await expect(indicator).toBeVisible();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      await more.tap();
+      await expect(warning).toContainText('Browser storage is full');
+      const attempts = await page.evaluate(() => window.failedWrites);
+      await retry.tap();
+      await page.waitForFunction(previous => window.failedWrites > previous, attempts);
+      await expect(warning).toBeVisible();
+      await page.locator('#close-menu').tap();
+      await page.locator('#exit-fullscreen').tap();
+      await expect(page.locator('#warnings')).toContainText('Browser storage is full');
+      await page.locator('#fullscreen').tap();
+      await expect(indicator).toBeVisible();
+      await more.tap();
+      await page.evaluate(() => { window.failure = null; });
+      await retry.tap();
+      await expect(warning).toBeHidden();
+      await expect(retry).toBeHidden();
+      await expect(page.locator('#warnings')).toBeHidden();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      await page.locator('#close-menu').tap();
+      await expect(indicator).toBeHidden();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+    });
+  }
 
   test('empty landscape player keeps the menu and exit usable', async ({ page }) => {
     await page.setViewportSize({ width: 640, height: 360 });
@@ -507,7 +584,7 @@ test.describe('landscape fullscreen gutters', () => {
     await more.tap();
     await page.getByRole('button', { name: 'Hide touch pads' }).tap();
     await expect(page.locator('#dpad')).toBeHidden();
-    await checkFit(page, 500, 320, 0, 0, 0, false);
+    await checkFit(page, 500, 320, 0, 0, 0, 0, false);
     await page.evaluate(() => { window.buttons[15].pressed = window.buttons[5].pressed = true; });
     await expect(page.locator('#hold-speed')).toHaveAttribute('data-active', '');
     await page.waitForFunction(() => window.machine.debug_peek_ram(2) === 1);
