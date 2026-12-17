@@ -94,7 +94,12 @@ function syncWarnings() {
   get('warnings').hidden = parts.length === 0;
   get('retry-save').hidden = Boolean(pendingGame?.conflict) || (!pendingGame && !saveWarning);
   const fullscreenWarning = get('fullscreen-save-message');
-  const fullscreenText = [saveWarning, mobileResumeWarning()].filter(Boolean).join(' ');
+  // The pending game can differ from the one whose saves need a retry.
+  const restoreWarning = presentation.hasAttribute('data-mobile') && !pendingGame?.conflict && warnings.get('restore');
+  const resumeWarning = mobileResumeWarning();
+  const fullscreenText = [restoreWarning, saveWarning, resumeWarning].filter(Boolean).join(' ');
+  get('retry-restore').hidden = !restoreWarning;
+  get('fullscreen-retry-save').hidden = !saveWarning && !resumeWarning;
   if (fullscreenWarning.textContent !== fullscreenText) fullscreenWarning.textContent = fullscreenText;
   get('fullscreen-save-warning').hidden = !fullscreenText;
 }
@@ -166,7 +171,7 @@ function syncUI() {
   get('reset').disabled = !active || locked;
   gameButton.disabled = !core || locked;
   get('open-file').disabled = !core || locked;
-  get('retry-save').disabled = get('fullscreen-retry-save').disabled = locked;
+  get('retry-save').disabled = get('retry-restore').disabled = get('fullscreen-retry-save').disabled = locked;
   get('save-choices').disabled = locked;
   diskSide.disabled = diskToggle.disabled = locked;
   biosButton.disabled = get('forget-bios').disabled = get('cancel-bios').disabled = locked;
@@ -548,6 +553,7 @@ async function insert(record, { rememberImport = false, selection, suppliedBios,
     gamePicker.hidePopover();
     const kind = sides ? 'disk progress' : 'battery save';
     warn('restore', `Could not restore the ${kind} for ${name}. Existing data is protected. ${storageErrorMessage(error)}`);
+    if (presentation.hasAttribute('data-mobile')) notice(`Could not restore ${kind}. Open More to retry.`, 3000);
     return;
   }
   if (save?.conflict) {
@@ -963,8 +969,9 @@ async function retryActiveSave() {
   warn('save', '');
 }
 get('fullscreen-retry-save').onclick = () => operate(retryActiveSave);
-get('retry-save').onclick = () => {
+get('retry-save').onclick = get('retry-restore').onclick = () => {
   if (!pendingGame) return operate(retryActiveSave);
+  get('player-menu').close();
   unlockAudio();
   return operate(() => insert(pendingGame.record, pendingGame));
 };

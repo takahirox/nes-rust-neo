@@ -329,7 +329,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
   font-size: 13px;
 }
 #fullscreen-save-message { flex: 1 1 200px; margin: 0; overflow-wrap: anywhere; }
-#fullscreen-retry-save { min-height: 44px; padding: 6px 12px; color: #252b32; }
+#fullscreen-save-warning button { min-height: 44px; padding: 6px 12px; color: #252b32; }
 @media (max-width: 600px) {
   .fullscreen-controls .fullscreen-label { display: none; }
   .fullscreen-controls .fullscreen-icon { display: inline; font-size: 20px; line-height: 1; }
