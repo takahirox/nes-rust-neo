@@ -558,8 +558,8 @@ main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; 
   /* Recover up to 12px to fit a second row of save controls. */
   [data-landscape] .system { margin-top: calc(100cqh - 280px); }
 }
-@container (height < 252px) {
-  /* At 240px keep a 12px system gap and one quick-save row. */
+@container (height < 254px) {
+  /* A 44px quick-save row needs 254px with the full gap and bottom padding. */
   [data-landscape] .system { margin-top: clamp(12px, 100cqh - 228px, 24px); }
   [data-landscape] :is(.left-controls, .right-controls) { padding-bottom: 2px; }
 }
@@ -624,9 +624,10 @@ main:has([data-mobile]) :is(button, select, summary, nav a) { min-height: 44px; 
 #player-menu #status { grid-area: auto; height: auto; max-height: 3lh; color: var(--muted); text-align: left; }
 #player-menu #status:empty { display: none; }
 #menu-body { display: grid; grid-auto-rows: max-content; gap: 8px; overflow: auto; }
+#menu-body :is(button, select, #volume) { min-height: 44px; }
 #player-menu #fullscreen-save-warning { grid-area: auto; }
 #menu-options { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-#menu-options :is(button, select, #volume) { min-width: 44px; min-height: 44px; border: 1px solid var(--border); border-radius: 8px; }
+#menu-options :is(button, select, #volume) { min-width: 44px; border: 1px solid var(--border); border-radius: 8px; }
 #menu-options label { display: flex; align-items: center; gap: 4px; font-size: 13px; }
 #menu-options label:not(:has(input, select)) { display: none; }
 #menu-options #volume { width: 108px; border: none; }
