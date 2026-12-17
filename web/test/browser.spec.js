@@ -407,6 +407,56 @@ test('CRT scanlines fade at mobile size and return at desktop size', async ({ pa
 test.describe('coarse-pointer player', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
 
+  test('landscape recovery shows the warning and waits for an explicit choice', async ({ page, context }) => {
+    const { lockTab, storageKey, drafts } = await abandonQueuedSaves(page, context, { distinct: true });
+    await lockTab.setViewportSize({ width: 640, height: 360 });
+    await coreReady(lockTab);
+    const warning = lockTab.locator('#warnings');
+    await expect(warning).toContainText('This removes the other copies.');
+    await expect(warning).toBeFocused();
+    await expect(warning).toBeInViewport({ ratio: 1 });
+    await expect(warning).toHaveCSS('outline-style', 'solid');
+    const choices = lockTab.getByRole('group', { name: 'Battery save recovery' });
+    await expect(choices).toBeInViewport({ ratio: 1 });
+    await lockTab.keyboard.press('Enter');
+    await lockTab.keyboard.press('Tab');
+    const first = choices.getByRole('button', { name: /^Use recovery copy 1/ });
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    expect(await drafts()).toEqual([2, 3]);
+    expect(await savedValue(lockTab, storageKey)).toBe(1);
+
+    await choices.getByRole('button', { name: /^Use recovery copy 2/ }).tap();
+    await seeColor(lockTab, thirdPressColor);
+    expect(await savedValue(lockTab, storageKey)).toBe(3);
+    expect(await drafts()).toEqual([]);
+  });
+
+  for (const [width, height] of [[360, 640], [640, 360]]) {
+    test(`failed game change shows the error and preserves play at ${width}×${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await coreReady(page);
+      await choose(page);
+      await seeColor(page, originalColor);
+      await key(page, 'x', pressColor);
+      await page.getByRole('button', { name: 'Change game' }).tap();
+      expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+      const chooser = page.waitForEvent('filechooser');
+      await page.getByRole('button', { name: 'Open local game' }).tap();
+      await (await chooser).setFiles({
+        name: 'broken.nes', mimeType: 'application/octet-stream', buffer: Buffer.from([0, 1, 2]),
+      });
+      const status = page.locator('#status');
+      await expect(status).toContainText('Unsupported game format');
+      await expect(status).toBeInViewport({ ratio: 1 });
+      await expect(status).toHaveCSS('opacity', '1');
+      expect(await status.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);
+      await expect(page.locator('#inserted')).toHaveText('diagnostic.nes');
+      await seeColor(page, pressColor);
+      await key(page, 'ArrowRight', [100, 176, 255]);
+    });
+  }
+
   test('speaker icon reflects slider, keyboard, touch and retained volume after reload', async ({ page }) => {
     await coreReady(page);
     const mute = page.locator('#mute');

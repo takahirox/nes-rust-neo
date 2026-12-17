@@ -79,7 +79,7 @@ button, select {
 button, summary, select { cursor: pointer; touch-action: manipulation; }
 button:disabled { opacity: .42; cursor: default; }
 button:hover:enabled { background: #edf0ec; }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+:focus-visible, #warnings:focus { outline: 3px solid var(--accent); outline-offset: 3px; }
 
 .player {
   display: grid;
@@ -212,7 +212,12 @@ canvas:focus-visible { outline-offset: -3px; }
   overscroll-behavior: contain;
 }
 #library-status:empty { display: none; }
-#warnings { color: #805511; font-size: 13px; overflow-wrap: anywhere; }
+#warnings {
+  color: #805511;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  scroll-margin-top: calc(env(safe-area-inset-top) + 8px);
+}
 #save-versions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 @media (width > 1100px) and (not (pointer: coarse)) {
