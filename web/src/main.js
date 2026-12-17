@@ -396,6 +396,7 @@ function clearTransient() {
 async function operate(operation, { message, preserveInput = false } = {}) {
   if (busy || rewind.active || !core) return;
   const focused = document.activeElement;
+  const previousConflict = pendingGame?.conflict;
   busy = true;
   get('library-status').textContent = '';
   if (preserveInput) resetPacing();
@@ -422,8 +423,11 @@ async function operate(operation, { message, preserveInput = false } = {}) {
       if (biosRequest || !gamePicker.contains(document.activeElement)) {
         (biosRequest ? biosButton : get('open-file')).focus({ preventScroll: true });
       }
-    } else if (pendingGame?.conflict) {
-      get('save-versions').querySelector('button').focus({ preventScroll: true });
+    } else if (pendingGame?.conflict && pendingGame.conflict !== previousConflict) {
+      // Enter must not discard other copies before the user chooses a version.
+      const warning = get('warnings');
+      warning.focus({ preventScroll: true });
+      warning.scrollIntoView({ block: 'start' });
     } else if (active && running && !document.hidden && !help.open && !saveControls.dialogOpen()) {
       canvas.focus({ preventScroll: true });
     }
@@ -486,6 +490,10 @@ function clearBiosRequest() {
   if (biosRequest) core.discard();
   biosRequest = undefined;
   syncBios();
+}
+
+function revealPlayer() {
+  if (presentation.hasAttribute('data-mobile')) presentation.scrollIntoView({ block: 'start' });
 }
 
 async function insert(record, { rememberImport = false, selection, suppliedBios, session } = {}) {
@@ -585,7 +593,7 @@ async function insert(record, { rememberImport = false, selection, suppliedBios,
   get('inserted').title = name;
   gameButton.textContent = 'Change game';
   gamePicker.hidePopover();
-  if (presentation.hasAttribute('data-mobile')) presentation.scrollIntoView({ block: 'start' });
+  revealPlayer();
   notice('');
   warn('restore', '');
   if (rememberImport) {
@@ -871,6 +879,8 @@ picker.addEventListener('change', () => {
   picker.value = '';
   if (!file) return;
   operate(async () => {
+    // Return from Change game to the mobile status overlay before validation.
+    revealPlayer();
     if (file.size > maxGameBytes) throw new Error('Game file exceeds the maximum supported image size.');
     const bytes = await file.arrayBuffer();
     await insert({ name: file.name, bytes }, { rememberImport: true });
