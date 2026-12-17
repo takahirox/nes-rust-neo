@@ -32,6 +32,7 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
   const more = get('more-controls');
   const menu = get('player-menu');
   const options = get('menu-options');
+  const controls = get('control-settings');
   const toggle = get('toggle-pads');
   let fromKeyboard = false;
 
@@ -161,11 +162,13 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
 
   more.onclick = () => {
     pads.clear();
+    options.before(controls);
     get('menu-title').after(status);
     menu.showModal();
   };
   get('close-menu').onclick = () => menu.close();
   menu.onclose = () => {
+    settings.append(controls);
     presentation.querySelector('.touch').after(status);
     if (presentation.hasAttribute('data-mobile') && !saveControls.dialogOpen()) {
       more.focus({ preventScroll: true });

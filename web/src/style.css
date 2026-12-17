@@ -199,6 +199,10 @@ canvas:focus-visible { outline-offset: -3px; }
 #volume { width: 96px; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .options label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .options select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
+.toolbar #control-settings { display: none; }
+.player:has([data-mobile]) .toolbar #control-settings { display: block; }
+#control-settings label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+#directional-input { padding: 4px 8px; }
 /* Keep the live region and its space through wrapping, replacement, and clearing. */
 #status {
   grid-area: 3 / 1 / 4 / -1;
@@ -477,6 +481,52 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 .dpad button:nth-child(2) { grid-area: 2 / 1; }
 .dpad button:nth-child(3) { grid-area: 2 / 3; }
 .dpad button:nth-child(4) { grid-area: 3 / 2; }
+.dpad:not([data-input="dpad"]) {
+  position: relative;
+  overflow: clip;
+  color: #dce6e1;
+}
+.dpad[aria-disabled="true"] .stick-base, .dpad[aria-disabled="true"]::before { opacity: .42; }
+.dpad:not([data-input="dpad"]) button { display: none; }
+.dpad[data-input="floating"]::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 2px dashed #81918c;
+  border-radius: 26px;
+  background: #10161b;
+}
+.dpad[data-input="floating"]:not([data-held])::before {
+  content: "Slide";
+  display: grid;
+  place-items: center;
+  font-size: 14px;
+}
+.dpad[data-input="dpad"] .stick-base,
+.dpad[data-input="floating"]:not([data-held]) .stick-base { display: none; }
+.stick-base {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 128px;
+  height: 128px;
+  border: 2px solid #91a19c;
+  border-radius: 50%;
+  background: radial-gradient(circle, #10161b 32%, #313d45);
+  pointer-events: none;
+}
+.stick-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: #e5e8e2;
+  border: 2px solid white;
+  box-shadow: 0 3px 6px #0008;
+}
+.dpad[data-active] .stick-knob { background: var(--accent); border-color: #b4f4d5; }
 .action-buttons { align-self: center; display: flex; align-items: center; gap: 8px; }
 .action-buttons button { border-radius: 50%; background: #e5e8e2; width: 52px; height: 52px; transform: translateY(6px); }
 .touch .system {
