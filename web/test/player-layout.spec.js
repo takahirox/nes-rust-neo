@@ -476,6 +476,7 @@ test.describe('mobile player', () => {
       checkSystemGap(targets, 8, [1, 2], minimum);
       if (available >= 240) {
         for (const id of ['#save-state', '#load-state']) expect(targets[id], id).toBeDefined();
+        if (sideways && x - left >= 178) expect(targets['#choose-state']).toBeDefined();
       }
       if (available >= 304) {
         for (const id of ['#choose-state', '#mute', '#volume']) expect(targets[id], id).toBeDefined();
@@ -490,7 +491,7 @@ test.describe('mobile player', () => {
     for (const size of [
       [390, 844], [375, 812], [360, 640], [320, 568], [390, 844, 0, 0, 34, 47],
       [844, 390], [812, 375], [640, 360], [844, 300], [640, 300], [480, 240],
-      [844, 240], [596, 240], [532, 180],
+      [844, 251], [844, 252], [844, 253], [844, 254], [844, 240], [596, 240], [532, 180],
       [844, 390, 44, 0, 21], [812, 375, 0, 44, 21], [480, 240, 0, 0, 30, 30],
     ]) {
       await rotate(client, ...size);
@@ -677,7 +678,29 @@ test.describe('mobile player', () => {
         rect.bottom <= menu.bottom && rect.left >= menu.left && rect.right <= menu.right };
     });
     expect(result.clear, JSON.stringify(result)).toBe(true);
+    return result.rect;
   }
+
+  test('FDS controls in More keep full touch targets on short screens in normal and fullscreen play', async ({ page, context }) => {
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    await rotate(client, 480, 240, 0, 0, 30, 30);
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+      }
+      await page.locator('#more-controls').tap();
+      for (const id of ['disk-side', 'disk-toggle']) {
+        const control = page.locator(`#player-menu #${id}`);
+        await expect(control).toBeEnabled();
+        await control.scrollIntoViewIfNeeded();
+        const { width, height } = await checkUnobstructed(control);
+        expect(Math.min(width, height), id).toBeGreaterThanOrEqual(44);
+      }
+      await page.locator('#close-menu').tap();
+    }
+  });
 
   test('Tab and Shift+Tab keep every compact More control clear of the header', async ({ page, context }) => {
     await openCompactDiskMenu(page, context, 30);
