@@ -565,6 +565,23 @@ test.describe('mobile player', () => {
     }
   });
 
+  test('Help and GitHub keep full touch targets below the player', async ({ page, context }) => {
+    const client = await context.newCDPSession(page);
+    await openGame(page, false);
+    const nav = page.getByRole('navigation', { name: 'Information' });
+    for (const [width, height] of [
+      [390, 844], [375, 812], [360, 640], [844, 390], [812, 375], [640, 360], [568, 320],
+    ]) {
+      await rotate(client, width, height);
+      await nav.scrollIntoViewIfNeeded();
+      for (const target of [nav.locator('summary'), nav.getByRole('link', { name: 'GitHub' })]) {
+        await expect(target).toBeInViewport({ ratio: 1 });
+        const box = await target.boundingBox();
+        expect(Math.min(box.width, box.height), `${target} at ${width}×${height}`).toBeGreaterThanOrEqual(44);
+      }
+    }
+  });
+
   test('offline mobile play keeps page settings and game selection within reach', async ({ page, context }) => {
     const client = await context.newCDPSession(page);
     await openGame(page, false);
@@ -866,6 +883,43 @@ test.describe('mobile player', () => {
     await page.locator('#close-menu').tap();
     await page.locator('#exit-fullscreen').tap();
     await expect(page.locator('#fullscreen')).toBeFocused();
+  });
+
+  test('the selected profile stays readable between the side tools and More', async ({ page, context }) => {
+    const client = await context.newCDPSession(page);
+    await rotate(client, 844, 390);
+    await openGame(page, false);
+    await page.locator('#save-data').tap();
+    await page.getByRole('button', { name: 'Duplicate current' }).tap();
+
+    async function checkProfile(container) {
+      const name = page.locator(`${container} #active-save-name`);
+      await expect(name).toBeVisible();
+      await expect(name).toHaveText('Save 2');
+      const contrast = await name.evaluate(element => {
+        function luminance(rgb) {
+          const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+            const c = channel / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        }
+        const text = luminance(getComputedStyle(element).color);
+        const background = luminance(getComputedStyle(element.closest('button')).backgroundColor);
+        return (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05);
+      });
+      expect(contrast, container).toBeGreaterThanOrEqual(4.5);
+    }
+
+    await checkProfile('#left-tools');
+    await rotate(client, 568, 320);
+    await page.locator('#more-controls').tap();
+    await checkProfile('#menu-options');
+    const fontSize = await page.locator('#active-save-name').evaluate(name => parseFloat(getComputedStyle(name).fontSize));
+    expect(fontSize).toBeGreaterThanOrEqual(12);
+    await page.locator('#close-menu').tap();
+    await rotate(client, 844, 390);
+    await checkProfile('#left-tools');
   });
 
   test('one set of preferences and state pickers works directly and in More', async ({ page, context }) => {
