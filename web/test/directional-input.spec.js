@@ -162,6 +162,69 @@ for (const input of ['dpad', 'fixed', 'floating']) {
 }
 
 for (const input of ['fixed', 'floating']) {
+  test(`${input} owns wide touches just below Save and Load`, async ({ page }) => {
+    const touch = await startGame(page);
+    await selectInput(page, input);
+    await page.setViewportSize({ width: 640, height: 360 });
+    const pad = page.locator('#dpad');
+    const save = page.locator('[data-landscape] #left-tools #save-state');
+    const load = page.locator('#load-state');
+    const radius = { radiusX: 16, radiusY: 16 };
+    await expect(save).toBeVisible();
+    await page.evaluate(() => {
+      window.stateClicks = [];
+      for (const button of document.querySelectorAll('#save-state, #load-state')) {
+        button.addEventListener('click', () => window.stateClicks.push(button.id));
+      }
+    });
+    // Enable Load so either neighbor could receive a misdirected tap.
+    await touch('touchStart', { ...await center(save), ...radius });
+    await touch('touchEnd');
+    await expect(load).toBeEnabled();
+    const { x, y, width } = await pad.boundingBox();
+    for (const offset of [-16, 16]) {
+      await touch('touchStart', { x: x + width / 2 + offset, y: y + 7, ...radius });
+      await expect(pad).toHaveAttribute('data-held', '');
+      await nextFrame(page);
+      await expectPad(page, input === 'fixed' ? 0x08 : 0);
+      await touch('touchEnd');
+      await expect(pad).not.toHaveAttribute('data-held');
+      await expectPad(page, 0);
+      expect(await page.evaluate(() => window.stateClicks)).toEqual(['save-state']);
+    }
+    await touch('touchStart', { ...await center(load), ...radius });
+    await touch('touchEnd');
+    await expect(page.locator('#status')).toHaveText('State loaded.');
+  });
+
+  test(`${input} owns a wide touch and upward drag just above Select`, async ({ page, context }) => {
+    const touch = await startGame(page);
+    await selectInput(page, input);
+    await page.setViewportSize({ width: 480, height: 240 });
+    const client = await context.newCDPSession(page);
+    await client.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: 30, bottom: 30, left: 0, right: 0 },
+    });
+    const pad = page.locator('[data-landscape] #dpad');
+    const select = page.locator('[data-pad="4"]');
+    const radius = { radiusX: 10, radiusY: 10 };
+    await nextFrame(page);
+    const { x, y, width, height } = await pad.boundingBox();
+    const edge = { x: x + width / 2, y: y + height - 6, ...radius };
+    await touch('touchStart', edge);
+    await expect(pad).toHaveAttribute('data-held', '');
+    await nextFrame(page);
+    await expectPad(page, input === 'fixed' ? 0x04 : 0);
+    await touch('touchMove', { ...edge, y: edge.y - 100 });
+    await expectPad(page, 0x08);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+    await touch('touchStart', { ...await center(select), ...radius });
+    await expectPad(page, 0x20);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+  });
+
   test(`${input} ignores a stale drag after safe insets move the pad`, async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     const touch = await startGame(page);
