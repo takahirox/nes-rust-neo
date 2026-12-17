@@ -197,9 +197,19 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     gesture();
     return true;
   }
-  function release(event) {
-    pointers.delete(event.pointerId);
-    if (stick?.id === event.pointerId) resetStick();
+  function release(pointerId) {
+    pointers.delete(pointerId);
+    if (stick?.id === pointerId) resetStick();
+  }
+  function checkStickLayout() {
+    if (!stick) return;
+    // Safe insets can move the pad without a resize or a pointer move.
+    const { rect, id } = stick;
+    const current = dpad.getBoundingClientRect();
+    if (current.left !== rect.left || current.top !== rect.top ||
+        current.width !== rect.width || current.height !== rect.height) {
+      release(id);
+    }
   }
   function moveStick(event) {
     const { id, x, y, rect } = stick;
@@ -218,7 +228,7 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   }
   panel.addEventListener('contextmenu', event => event.preventDefault());
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    panel.addEventListener(type, release);
+    panel.addEventListener(type, event => release(event.pointerId));
   }
   dpad.addEventListener('pointerdown', event => {
     if (dpad.dataset.input === 'dpad') return start(dpad, event, direction(event));
@@ -286,11 +296,14 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
       speedHold.setEnabled(value);
       rewindHold.setEnabled(canRewind);
       touchEnabled = value && !rewinding;
-      if (!touchEnabled) clearTouches();
+      // Busy operations like quick-save block new touches but can preserve
+      // existing ones. Other interruptions explicitly clear input in main.
+      if (rewinding) clearTouches();
       dpad.ariaDisabled = String(!touchEnabled);
       for (const button of buttons) button.disabled = !touchEnabled;
     },
     sample() {
+      checkStickLayout();
       let local = 0;
       for (const key of keyboard) local |= keys.get(key);
       for (const mask of pointers.values()) local |= mask;

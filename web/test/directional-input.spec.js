@@ -135,7 +135,66 @@ function expectPad(page, value) {
   return expect.poll(() => page.evaluate(() => window.machine.debug_peek_ram(2))).toBe(value);
 }
 
+// Wait for the cartridge to poll input again before checking an unchanged mask.
+async function nextFrame(page) {
+  const count = await page.evaluate(() => window.machine.debug_peek_ram(1));
+  await page.waitForFunction(previous => window.machine.debug_peek_ram(1) !== previous, count);
+}
+
+for (const input of ['dpad', 'fixed', 'floating']) {
+  test(`${input} keeps Right and A held through quick-save and accepts sliding left`, async ({ page }) => {
+    const touch = await startGame(page);
+    await selectInput(page, input);
+    const origin = await center(page.locator('#dpad'));
+    const action = await center(page.locator('[data-pad="1"]'), 2);
+    await touch('touchStart', origin, action);
+    await touch('touchMove', { ...origin, x: origin.x + 45 }, action);
+    await expectPad(page, 0x81);
+    await page.locator('#save-state').click();
+    await expect(page.locator('#status')).toHaveText('State saved.');
+    await nextFrame(page);
+    await expectPad(page, 0x81);
+    await touch('touchMove', { ...origin, x: origin.x - 45 }, action);
+    await expectPad(page, 0x82);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+  });
+}
+
 for (const input of ['fixed', 'floating']) {
+  test(`${input} ignores a stale drag after safe insets move the pad`, async ({ page }) => {
+    await page.setViewportSize({ width: 844, height: 390 });
+    const touch = await startGame(page);
+    await page.locator('#more-controls').tap();
+    await selectInput(page, input);
+    await page.locator('#close-menu').tap();
+    const client = await page.context().newCDPSession(page);
+    const pad = page.locator('#dpad');
+    const origin = await center(pad);
+    await touch('touchStart', origin);
+    await touch('touchMove', { ...origin, x: origin.x + 45 });
+    await expectPad(page, 1);
+
+    await client.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: 0, left: 44, right: 0, bottom: 21 },
+    });
+    await expect.poll(() => center(pad)).not.toEqual(origin);
+    await expectPad(page, 0);
+    await expect(pad).not.toHaveAttribute('data-held');
+    const moved = await center(pad);
+    const left = { ...moved, x: moved.x - 45 };
+    await touch('touchMove', moved);
+    await touch('touchMove', left);
+    await nextFrame(page);
+    await expectPad(page, 0);
+    await touch('touchEnd');
+    await touch('touchStart', moved);
+    await touch('touchMove', left);
+    await expectPad(page, 2);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+  });
+
   test(`${input} center, ownership, outside drag and independent action and speed holds`, async ({ page }) => {
     const touch = await startGame(page);
     await selectInput(page, input);
