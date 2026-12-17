@@ -53,11 +53,12 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
   function fitSaves({ width, rows }) {
     // Two 44px actions and a 6px gap. A 78px chooser can join them
     // at 178px, or share a row with the 72px profile at 156px.
-    const quick = rows >= (width < 94 ? 2 : 1);
+    const quickRows = width < 94 ? 2 : 1;
+    const quick = rows >= quickRows;
     const combined = rows === 1 && width >= 178;
-    const chooser = combined || (rows >= 2 && width >= 94);
+    const chooser = combined || (width >= 78 && rows >= quickRows + 1);
     const wide = width >= 156;
-    const profiles = chooser && !combined && (wide || rows >= 3);
+    const profiles = chooser && !combined && (wide || rows >= quickRows + 2);
 
     // In a 132px gutter, pair Reset with the profile and Pause with
     // the chooser. On wider two-row layouts Pause fits beside Save/Load.
@@ -80,9 +81,11 @@ export function setupFullscreen({ presentation, canvas, pads, notice, saveContro
     const soundRow = !single && rows >= 3;
     const inlineAudio = !soundRow && width >= 144;
     const speaker = soundRow || inlineAudio || (single && rows >= 5);
-    const slider = soundRow || width >= 194;
     // The multiplier needs 60px plus two 4px gaps beside the holds.
     const directSpeed = width >= 156 || (width >= 60 && rows >= (single ? 6 : 4));
+    // In one column, navigation and holds take four rows, then mute,
+    // the multiplier (when it fits) and the slider each need one more.
+    const slider = soundRow || width >= 194 || (single && rows >= (directSpeed ? 7 : 6));
     place(sound, inlineAudio ? navigation : right, inlineAudio ? fullscreen : speed);
     place(mute, speaker ? sound : options, volume);
     place(volume, slider ? sound : get('menu-volume'));
