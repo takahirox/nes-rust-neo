@@ -58,10 +58,33 @@
             </div>
           </div>
           <div class="fullscreen-controls" role="group" aria-label="Fullscreen controls">
+            <div id="left-tools" class="side-tools">
+              <div id="targets" class="tool-row"></div>
+            </div>
+            <div id="right-tools" class="side-tools">
+              <div id="navigation" class="tool-row">
+                <button id="more-controls" type="button" aria-haspopup="dialog" aria-controls="player-menu" aria-describedby="fullscreen-save-message">
+                  More<span id="attention" role="img" aria-label="Check messages">!</span>
+                </button>
+              </div>
+            </div>
             <button id="exit-fullscreen" type="button" aria-label="Exit fullscreen" title="Exit fullscreen">
               <span class="fullscreen-label">Exit fullscreen</span><span class="fullscreen-icon" aria-hidden="true">⛶</span>
             </button>
           </div>
+          <dialog id="player-menu" class="save-dialog" aria-labelledby="menu-title" closedby="any">
+            <div class="save-dialog-header">
+              <div><h2 id="menu-title">Fullscreen controls</h2></div>
+              <button id="close-menu" type="button" autofocus>Close</button>
+            </div>
+            <div id="menu-body">
+              <div id="menu-options">
+                <label id="menu-volume">Volume</label>
+                <label id="menu-speed">Speed</label>
+                <button id="toggle-pads" type="button">Hide touch pads</button>
+              </div>
+            </div>
+          </dialog>
           <div id="fullscreen-save-warning" hidden>
             <p id="fullscreen-save-message" role="status"></p>
             <button id="fullscreen-retry-save" type="button">Retry save storage</button>

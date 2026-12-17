@@ -125,7 +125,7 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   });
   window.addEventListener('keydown', event => {
     const { code, target } = event;
-    if (event.ctrlKey || event.altKey || event.metaKey ||
+    if (event.ctrlKey || event.altKey || event.metaKey || document.querySelector('dialog[open]') ||
         target.closest?.('input, dialog, #help, #cartridge-picker')) return;
     const select = target.closest?.('select');
     if (modifiers.some(modifier => modifier.keydown(event, select))) return;

@@ -115,7 +115,8 @@ async function changeSide(page, side) {
   await select.focus();
   await select.selectOption(String(side - 1));
   await expect(page.locator('#disk-status')).toHaveText('Inserted');
-  await expect(page.locator('canvas')).toBeFocused();
+  if (await page.locator('#player-menu').isVisible()) await expect(select).toBeFocused();
+  else await expect(page.locator('canvas')).toBeFocused();
   await waitRam(page, 0x10, side);
 }
 
@@ -195,7 +196,7 @@ test('one picker validates media and manages a local BIOS without disrupting the
   const urls = [];
   page.on('request', request => urls.push([request.method(), request.url(), request.postData()]));
   await ready(page);
-  const assets = ['', 'index.html', 'style.css', 'main.js', 'controls.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js',
+  const assets = ['', 'index.html', 'style.css', 'main.js', 'controls.js', 'fullscreen.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js',
     'rewind.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm'].map(path => new URL(path, page.url()).href);
   await expect(drive(page)).toBeHidden();
   const legacyBytes = await readFile(fixture(nes));
@@ -587,10 +588,15 @@ test.describe('short landscape fullscreen save warning', () => {
     const pads = fullscreen.locator('[data-pad]');
     await expect(pads).toHaveCount(8);
     await page.screenshot({ path: testInfo.outputPath('fds-short-landscape-fullscreen-save-warning.png') });
-    for (const target of [
-      ...await pads.all(), button(fullscreen, 'Exit fullscreen'),
-      fullscreen.getByLabel('Disk side'), button(fullscreen, 'Eject'), retry,
-    ]) {
+    const more = fullscreen.locator('#more-controls');
+    await expect(more.locator('#attention')).toBeVisible();
+    for (const target of [...await pads.all(), button(fullscreen, 'Exit fullscreen'), more]) {
+      await expect(target).toBeInViewport({ ratio: 1 });
+      await target.tap({ trial: true });
+    }
+    const picture = await page.locator('canvas').boundingBox();
+    await more.tap();
+    for (const target of [fullscreen.getByLabel('Disk side'), button(fullscreen, 'Eject'), retry]) {
       await expect(target).toBeInViewport({ ratio: 1 });
       await target.tap({ trial: true });
     }
@@ -600,7 +606,10 @@ test.describe('short landscape fullscreen save warning', () => {
     expect(await diskStorage(page, id)).toBeUndefined();
     await retryDiskWrite(retry);
     await expect(warning).toBeHidden();
+    await fullscreen.locator('#close-menu').tap();
+    await expect(more.locator('#attention')).toBeHidden();
     await expect(fullscreen).toBeVisible();
+    expect(await page.locator('canvas').boundingBox()).toEqual(picture);
     expect(await diskStorage(page, id)).toEqual([0x12, 0x22, 0x33]);
   });
 });
@@ -632,10 +641,19 @@ for (const layout of [
 
       await button(page, 'Fullscreen').click();
       await expect(page.locator('#game-presentation:fullscreen')).toBeVisible();
+      if (layout.name === 'landscape') await page.locator('#more-controls').tap();
       await expect(drive(page)).toBeInViewport({ ratio: 1 });
       await expect(page.getByLabel('Disk side')).toBeInViewport({ ratio: 1 });
       await changeSide(page, 2);
       await expect.poll(() => frame(page)).not.toBe(initialFrame);
+      if (layout.name === 'landscape') {
+        await button(page, 'Eject').tap();
+        await expect(page.locator('#disk-status')).toHaveText('Drive empty');
+        await button(page, 'Insert').tap();
+        await expect(page.locator('#disk-status')).toHaveText('Inserted');
+        await page.locator('#close-menu').tap();
+        await expect(page.locator('#more-controls')).toBeFocused();
+      }
       await page.screenshot({ path: testInfo.outputPath(`fds-${layout.name}-fullscreen.png`) });
       await button(page, 'Exit fullscreen').click();
       await expect(page.locator('#game-presentation:fullscreen')).toHaveCount(0);

@@ -2,6 +2,7 @@ import { loadCore } from './wasm.js';
 import { biosSize, DiskSave, forgetBios, readBios, writeBios } from './disk-storage.js';
 import { frameMs, RewindHistory, rewindSpeed } from './rewind.js';
 import { Sound } from './audio.js';
+import { setupFullscreen } from './fullscreen.js';
 import { controls } from './controls.js';
 import { createSaveControls } from './saves.js';
 import {
@@ -29,7 +30,6 @@ const diskToggle = get('disk-toggle');
 const biosInput = get('bios');
 const biosButton = get('open-bios');
 const help = get('help');
-const speedControls = get('speed-controls');
 const rewindButton = get('hold-rewind');
 const speedButton = get('hold-speed');
 const speedSelect = get('speed-multiplier');
@@ -65,13 +65,26 @@ let noticeTimer;
 
 function notice(message, duration) {
   clearTimeout(noticeTimer);
-  get('status').textContent = message;
+  const status = get('status');
+  status.textContent = message;
+  status.toggleAttribute('data-persistent', Boolean(message && !duration));
+  status.removeAttribute('data-expired');
   if (duration) noticeTimer = setTimeout(() => notice(''), duration);
+  else if (message) noticeTimer = setTimeout(() => status.setAttribute('data-expired', ''), 3000);
 }
 
 function warn(category, message) {
   if (message) warnings.set(category, message);
   else warnings.delete(category);
+  syncWarnings();
+}
+
+function landscapeResumeWarning() {
+  if (!presentation.hasAttribute('data-landscape') || !active?.timeline) return '';
+  return [warnings.get('session'), warnings.get('checkpoint')].filter(Boolean).join(' ');
+}
+
+function syncWarnings() {
   const diskWarning = active?.diskSave?.failed
     ? `Could not save disk changes for ${active.name}. Keep this tab open. ${storageAdvice}` : '';
   const saveWarning = [saves.warning, diskWarning].filter(Boolean).join(' ');
@@ -81,8 +94,9 @@ function warn(category, message) {
   get('warnings').hidden = parts.length === 0;
   get('retry-save').hidden = Boolean(pendingGame?.conflict) || (!pendingGame && !saveWarning);
   const fullscreenWarning = get('fullscreen-save-message');
-  if (fullscreenWarning.textContent !== saveWarning) fullscreenWarning.textContent = saveWarning;
-  get('fullscreen-save-warning').hidden = !saveWarning;
+  const fullscreenText = [saveWarning, landscapeResumeWarning()].filter(Boolean).join(' ');
+  if (fullscreenWarning.textContent !== fullscreenText) fullscreenWarning.textContent = fullscreenText;
+  get('fullscreen-save-warning').hidden = !fullscreenText;
 }
 
 function soundError(error) {
@@ -129,7 +143,13 @@ const saveControls = createSaveControls({
 });
 
 function focusSaveControl(control) {
-  const focus = () => control.focus({ preventScroll: true });
+  const focus = () => {
+    // A resize can move the opener while a save dialog is on top.
+    const menu = get('player-menu');
+    if (menu.open && !menu.contains(control)) get('close-menu').focus({ preventScroll: true });
+    else if (menu.contains(control) && !menu.open) get('more-controls').focus({ preventScroll: true });
+    else control.focus({ preventScroll: true });
+  };
   if (document.fullscreenElement !== presentation && presentation.contains(control)) {
     // Fullscreen styles can change a frame before fullscreenchange moves the controls back.
     document.addEventListener('fullscreenchange', focus, { once: true });
@@ -369,6 +389,7 @@ function clearTransient() {
 
 async function operate(operation, { message, preserveInput = false } = {}) {
   if (busy || rewind.active || !core) return;
+  const focused = document.activeElement;
   busy = true;
   get('library-status').textContent = '';
   if (preserveInput) resetPacing();
@@ -384,7 +405,14 @@ async function operate(operation, { message, preserveInput = false } = {}) {
   } finally {
     busy = false;
     syncUI();
-    if (gamePicker.matches(':popover-open')) {
+    const menu = get('player-menu');
+    if (menu.open) {
+      // Disabling the action can drop focus. A successful retry also hides it.
+      if (!saveControls.dialogOpen() && !menu.contains(document.activeElement)) {
+        if (menu.contains(focused)) focused.focus({ preventScroll: true });
+        if (!menu.contains(document.activeElement)) get('close-menu').focus({ preventScroll: true });
+      }
+    } else if (gamePicker.matches(':popover-open')) {
       if (biosRequest || !gamePicker.contains(document.activeElement)) {
         (biosRequest ? biosButton : get('open-file')).focus({ preventScroll: true });
       }
@@ -759,7 +787,7 @@ function holdRewind(held) {
     if (rewind.active && !restoringState) finishRewind();
     return;
   }
-  if (gamePicker.matches(':popover-open') || help.open || saveControls.dialogOpen()) return;
+  if (gamePicker.matches(':popover-open') || help.open || saveControls.dialogOpen() || get('player-menu').open) return;
   sound.clear();
   resetPacing();
   previewRewind(performance.now());
@@ -920,11 +948,15 @@ get('reset').onclick = () => {
   });
 };
 async function retryActiveSave() {
+  const retryResume = Boolean(landscapeResumeWarning());
   if (active?.diskSave) await active.diskSave.finish(core);
   else await flushSave();
   if (await saves.retry(active?.save, core)) {
     restart();
     if (running) notice('Battery save restored. Game restarted.');
+  } else if (retryResume) {
+    // A restart already starts a new timeline and checkpoints it.
+    await checkpoint();
   }
   warn('save', '');
 }
@@ -972,45 +1004,7 @@ speedSelect.onchange = () => {
   }
 };
 
-const fullscreen = get('fullscreen');
-const exitFullscreen = get('exit-fullscreen');
-const stateControls = get('state-controls');
-const saveData = get('save-data');
-const normalSaveData = saveData.parentElement;
-const normalSpeedControls = speedControls.parentElement;
-const playerChrome = document.querySelectorAll('header, .toolbar, .game-entry, .notices');
-let fullscreenFromKeyboard = false;
-fullscreen.onclick = async event => {
-  fullscreenFromKeyboard = event.detail === 0;
-  try {
-    await presentation.requestFullscreen();
-  } catch {
-    notice('Fullscreen is unavailable in this browser.');
-  }
-};
-exitFullscreen.onclick = () => document.exitFullscreen().catch(() => notice('Could not leave fullscreen.'));
-document.addEventListener('fullscreenchange', () => {
-  const expanded = document.fullscreenElement === presentation;
-  for (const element of playerChrome) element.inert = expanded;
-  if (expanded) {
-    exitFullscreen.before(stateControls, saveData, speedControls);
-  } else {
-    fullscreen.before(stateControls);
-    normalSaveData.append(saveData);
-    normalSpeedControls.prepend(speedControls);
-  }
-  pads.clear();
-  // A native picker or browser shortcut can leave fullscreen while a dialog is open.
-  if (saveControls.dialogOpen()) return;
-  if (expanded) {
-    const target = active ? canvas : exitFullscreen;
-    target.focus({ preventScroll: true });
-  } else if (fullscreenFromKeyboard || !active) {
-    fullscreen.focus({ preventScroll: true });
-  } else {
-    canvas.focus({ preventScroll: true });
-  }
-});
+setupFullscreen({ presentation, canvas, pads, notice, saveControls, syncWarnings, loaded: () => Boolean(active) });
 document.addEventListener('visibilitychange', () => {
   clearTransient();
   if (!restoringState && (document.hidden || !busy)) flushSave();

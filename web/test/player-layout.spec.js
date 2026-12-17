@@ -13,7 +13,7 @@ const geometries = [
 const controls = [
   'canvas', '.picture', '#dpad', '#choose-state', '#save-state', '#load-state', '#save-data',
   '#play', '#reset', '#fullscreen', '#exit-fullscreen', '#hold-rewind', '#hold-speed', '#speed-multiplier',
-  '#mute', '#volume', '#scale', '#display',
+  '#more-controls', '#mute', '#volume', '#scale', '#display',
   '#change-cartridge', '#disk-side', '#disk-toggle',
   ...[1, 2, 4, 8, 16, 32, 64, 128].map(mask => `[data-pad="${mask}"]`),
 ];
@@ -159,9 +159,11 @@ for (const { name, viewport, media = ['NES', 'FDS'] } of geometries) {
         if (name === '500px short landscape') {
           const saveData = page.locator('#save-data');
           const profiles = page.getByRole('dialog', { name: 'Save data' });
+          await page.locator('#more-controls').tap();
           await saveData.tap();
           await profiles.getByRole('button', { name: 'Duplicate current' }).tap();
           await expect(profiles).toBeHidden();
+          await page.locator('#close-menu').tap();
           await page.locator('#exit-fullscreen').tap();
           await expect(page.locator(':fullscreen')).toHaveCount(0);
           await expect(page.locator('#active-save-name')).toHaveText('Save 2');
@@ -221,8 +223,10 @@ test.describe('short landscape drive status', () => {
     await page.locator(':fullscreen #save-state').tap();
     await expect(status).toHaveText('State saved.');
 
+    await page.locator('#more-controls').tap();
     await side.selectOption('1');
     await expect(diskStatus).toHaveText('Changing side…');
+    await page.locator('#close-menu').tap();
     const changingSide = await layout(page);
     await page.locator(':fullscreen #load-state').tap();
     await expect(status).toHaveText('State loaded.');
@@ -340,4 +344,455 @@ test.describe('short portrait storage quota', () => {
       await expect(play).toHaveText('Play');
     });
   }
+});
+
+test.describe('landscape fullscreen gutters', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  // Resize the emulated screen without asking the window manager to resize
+  // the fullscreen browser window. Exercise both notch positions.
+  async function setScreen(client, width, height, right = 0) {
+    await client.send('Emulation.setDeviceMetricsOverride', {
+      width, height, deviceScaleFactor: 1, mobile: true,
+      screenOrientation: width < height ? { type: 'portraitPrimary', angle: 0 }
+        : right ? { type: 'landscapeSecondary', angle: 270 } : { type: 'landscapePrimary', angle: 90 },
+    });
+  }
+
+  async function rotate(client, width, height, left = 0, right = 0, bottom = 0, top = 0) {
+    await setScreen(client, width, height, right);
+    await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
+  }
+
+  async function checkFit(page, width, height, left = 0, right = 0, bottom = 0, top = 0, pads = true) {
+    const usable = width - left - right;
+    const available = height - top - bottom;
+    const expected = Math.min(usable - (pads ? 264 : 88), available * 256 / 240);
+    await expect.poll(async () => (await page.locator('canvas').boundingBox()).width).toBeCloseTo(expected, 1);
+    const { targets, scroll } = await layout(page);
+    const [x, y, w, h] = targets.canvas.rect;
+    expect(scroll).toEqual([0, 0]);
+    expect(h).toBeCloseTo(w * 240 / 256, 1);
+    expect(x + w / 2).toBeCloseTo(left + usable / 2, 1);
+    expect(y + h / 2).toBeCloseTo(top + available / 2, 1);
+    const boxes = [];
+    for (const [name, { rect, receivesTouch }] of Object.entries(targets)) {
+      if (['.picture', '#dpad', 'canvas'].includes(name)) continue;
+      const [a, b, size, tall] = rect;
+      expect(receivesTouch, name).toBe(true);
+      expect(Math.min(size, tall), name).toBeGreaterThanOrEqual(44);
+      expect(a >= left && b >= top && a + size <= width - right && b + tall <= height - bottom, name).toBe(true);
+      expect(a + size <= x || a >= x + w, name).toBe(true);
+      for (const [other, [ox, oy, ow, oh]] of boxes) {
+        expect(a >= ox + ow || a + size <= ox || b >= oy + oh || b + tall <= oy, name + ' / ' + other).toBe(true);
+      }
+      boxes.push([name, rect]);
+    }
+    for (const selector of ['#hold-speed', '#hold-rewind', '#more-controls', '#exit-fullscreen']) {
+      expect(targets[selector].rect[0]).toBeGreaterThanOrEqual(x + w);
+    }
+    if (pads) {
+      expect(targets['#dpad'].rect[0]).toBeLessThan(x);
+      expect(targets['[data-pad="1"]'].rect[0]).toBeGreaterThanOrEqual(x + w);
+      if (available >= 190 + 44) {
+        for (const id of ['#save-state', '#load-state']) expect(targets[id].rect[0]).toBeLessThan(x);
+      }
+    }
+    return targets;
+  }
+
+  test('fits the safe rectangle across rotations and collapses only controls that need room', async ({ page, context }, info) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const portrait = await page.locator('canvas').boundingBox();
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    for (const size of [
+      [844, 390], [812, 375], [640, 360], [568, 320], [500, 320], [480, 240],
+      [744, 360], [596, 240], [640, 360, 32, 0, 16], [844, 390, 44, 0, 21], [844, 390, 0, 44, 21],
+    ]) {
+      await rotate(client, ...size);
+      const targets = await checkFit(page, ...size);
+      const [width, height] = size;
+      if (width >= 812) {
+        expect(targets.canvas.rect[2]).toBeGreaterThan(portrait.width);
+        for (const id of ['#volume', '#mute', '#choose-state', '#save-data', '#speed-multiplier']) {
+          expect(targets[id], id).toBeDefined();
+        }
+      }
+      if (height === 320) {
+        expect(targets['#volume']).toBeUndefined();
+        expect(targets['#mute']).toBeDefined();
+        expect(targets['#choose-state']).toBeDefined();
+      }
+      if (height === 240) {
+        expect(targets['#choose-state']).toBeUndefined();
+        expect(Boolean(targets['#speed-multiplier'])).toBe(width === 596);
+      }
+      const shot = await client.send('Page.captureScreenshot');
+      await info.attach(size.join('-'), { body: Buffer.from(shot.data, 'base64'), contentType: 'image/png' });
+    }
+    await page.locator('#more-controls').tap();
+    await rotate(client, 390, 844);
+    await expect(page.locator('#player-menu')).toBeHidden();
+    await expect(page.locator(':fullscreen #state-controls #choose-state')).toBeVisible();
+    await page.locator('#exit-fullscreen').tap();
+    await expect(page.locator('.toolbar #mute')).toBeVisible();
+    expect(await page.locator('canvas').boundingBox()).toEqual(portrait);
+  });
+
+  test('short safe heights keep each gameplay target clear of the holds', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    for (const inset of [24, 30]) {
+      const size = [480, 240, 0, 0, inset, inset];
+      await rotate(client, ...size);
+      await expect(page.locator('#player-menu #state-controls')).toBeAttached();
+      const targets = await checkFit(page, ...size);
+      for (const mask of [1, 2, 4, 8, 16, 32, 64, 128]) {
+        expect(targets[`[data-pad="${mask}"]`]).toBeDefined();
+      }
+    }
+  });
+
+  async function openCompactDiskMenu(page, context, inset, timing = 'before') {
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    const applyInsets = () => client.send('Emulation.setSafeAreaInsetsOverride', {
+      insets: { top: inset, bottom: inset, left: 0, right: 0 },
+    });
+    if (timing === 'before') await applyInsets();
+    await setScreen(client, 480, 240);
+    if (timing === 'after') {
+      // Let the quick actions occupy the gutter before the insets move them into More.
+      await expect(page.locator('#left-tools #state-controls')).toBeVisible();
+      await applyInsets();
+    }
+    await expect(page.locator('#player-menu #state-controls')).toBeAttached();
+    await page.locator('#more-controls').tap();
+    await expect(page.locator('#close-menu')).toBeFocused();
+  }
+
+  async function checkUnobstructed(locator) {
+    await expect(locator).toBeVisible();
+    const result = await locator.evaluate(element => {
+      const menu = element.closest('dialog').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const rect = element.id === 'status' ? range.getBoundingClientRect() : element.getBoundingClientRect();
+      const x = rect.left + rect.width / 2;
+      const clear = [rect.top + 1, rect.top + rect.height / 2, rect.bottom - 1]
+        .every(y => element.contains(document.elementFromPoint(x, y)));
+      return { id: element.id, rect: rect.toJSON(), clear: clear && rect.top >= menu.top &&
+        rect.bottom <= menu.bottom && rect.left >= menu.left && rect.right <= menu.right };
+    });
+    expect(result.clear, JSON.stringify(result)).toBe(true);
+  }
+
+  test('Tab and Shift+Tab keep every compact More control clear of the header', async ({ page, context }) => {
+    await openCompactDiskMenu(page, context, 30);
+    const controls = await page.locator('#player-menu :is(button, input, select):enabled:visible').all();
+    await expect(controls[0]).toHaveId('close-menu');
+    await checkUnobstructed(controls[0]);
+    for (const [key, targets] of [['Tab', controls.slice(1)], ['Shift+Tab', controls.slice(0, -1).reverse()]]) {
+      for (const target of targets) {
+        await page.keyboard.press(key);
+        await expect(target).toBeFocused();
+        await checkUnobstructed(target);
+      }
+    }
+  });
+
+  for (const [inset, timing] of [[24, 'before'], [24, 'after'], [30, 'before'], [30, 'after']]) {
+    test(`scrolled More shows Save and Load feedback with ${inset}px safe insets ${timing} rotation`, async ({ page, context }) => {
+      await openCompactDiskMenu(page, context, inset, timing);
+      const picture = await page.locator('canvas').boundingBox();
+      const status = page.locator('#player-menu #status');
+      const scroller = page.locator('#menu-body');
+      const scroll = await scroller.evaluate(element => {
+        element.scrollTop = element.scrollHeight;
+        return element.scrollTop;
+      });
+      expect(scroll).toBeGreaterThan(0);
+      const picker = page.locator('#player-menu #choose-state');
+      await checkUnobstructed(picker);
+      const pickerBounds = await picker.boundingBox();
+      for (const [id, message] of [['save-state', 'State saved.'], ['load-state', 'State loaded.']]) {
+        const action = page.locator(`#player-menu #${id}`);
+        await checkUnobstructed(action);
+        await action.tap();
+        await expect(status).toHaveText(message);
+        await checkUnobstructed(status);
+        await checkUnobstructed(page.locator('#save-state'));
+        await checkUnobstructed(page.locator('#load-state'));
+        expect(await picker.boundingBox()).toEqual(pickerBounds);
+        expect(await scroller.evaluate(element => element.scrollTop)).toBe(scroll);
+        expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      }
+    });
+  }
+
+  async function checkMenuKeyboard(page, focused) {
+    const speed = page.locator('#hold-speed');
+    const right = page.locator('[data-pad="128"]');
+    await expect(focused).toBeFocused();
+    await expect(speed).toBeEnabled();
+    async function checkBlocked() {
+      await page.keyboard.down('f');
+      await page.keyboard.down('ArrowRight');
+      // Direction is sampled on the next animation frame.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await expect(speed).not.toHaveAttribute('data-active');
+      await expect(right).not.toHaveAttribute('data-active');
+      await page.keyboard.up('ArrowRight');
+      await page.keyboard.up('f');
+    }
+    await checkBlocked();
+    // Even if the browser drops focus to BODY, the modal still owns the keyboard.
+    await focused.blur();
+    await expect(page.locator('body')).toBeFocused();
+    await checkBlocked();
+    await page.locator('#close-menu').tap();
+    await expect(page.locator('#more-controls')).toBeFocused();
+    await page.keyboard.down('f');
+    await page.keyboard.down('ArrowRight');
+    await expect(speed).toHaveAttribute('data-active', '');
+    await expect(right).toHaveAttribute('data-active', '');
+    await page.keyboard.up('ArrowRight');
+    await page.keyboard.up('f');
+    await expect(speed).not.toHaveAttribute('data-active');
+    await expect(right).not.toHaveAttribute('data-active');
+  }
+
+  test('More keeps keyboard input inside the menu after compact Save and Load', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #save-state')).toBeVisible();
+    await rotate(client, 480, 240, 0, 0, 30, 30);
+    for (const [id, message] of [['save-state', 'State saved.'], ['load-state', 'State loaded.']]) {
+      await page.locator('#more-controls').tap();
+      const action = page.locator(`#player-menu #${id}`);
+      await action.tap();
+      await expect(page.locator('#player-menu #status')).toHaveText(message);
+      await checkUnobstructed(page.locator('#player-menu #status'));
+      await checkMenuKeyboard(page, action);
+    }
+  });
+
+  for (const failure of ['checkpoint', 'session']) {
+    test(`More keeps a failed ${failure} visible until retry succeeds without resizing the picture`, async ({ page }) => {
+      await page.setViewportSize({ width: 640, height: 360 });
+      await openGame(page, false);
+      await page.locator('#fullscreen').tap();
+      const more = page.locator('#more-controls');
+      const indicator = more.locator('#attention');
+      const warning = page.locator('#player-menu #fullscreen-save-message');
+      const retry = page.locator('#fullscreen-retry-save');
+      await expect(more).toBeVisible();
+      await expect(indicator).toBeHidden();
+      const picture = await page.locator('canvas').boundingBox();
+      await page.evaluate(failure => {
+        window.failedWrites = 0;
+        const fail = () => {
+          window.failedWrites++;
+          throw new DOMException('Full', 'QuotaExceededError');
+        };
+        const put = IDBObjectStore.prototype.put;
+        IDBObjectStore.prototype.put = function (...args) {
+          if (window.failure === 'checkpoint' && this.name === 'snapshots' && args[1] === 'resume') fail();
+          return put.apply(this, args);
+        };
+        const setItem = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+          if (window.failure === 'session' && key === 'nes-rust-neo/session-v1') fail();
+          return setItem.call(this, key, value);
+        };
+        window.failure = failure;
+        window.dispatchEvent(new PageTransitionEvent('pagehide'));
+      }, failure);
+      await expect(indicator).toBeVisible();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      await more.tap();
+      await expect(warning).toContainText('Browser storage is full');
+      const attempts = await page.evaluate(() => window.failedWrites);
+      await retry.tap();
+      await page.waitForFunction(previous => window.failedWrites > previous, attempts);
+      await expect(warning).toBeVisible();
+      await checkMenuKeyboard(page, retry);
+      await page.locator('#exit-fullscreen').tap();
+      await expect(page.locator('#warnings')).toContainText('Browser storage is full');
+      await page.locator('#fullscreen').tap();
+      await expect(indicator).toBeVisible();
+      await more.tap();
+      // Keep periodic checkpoints failing until the successful retry starts.
+      await retry.evaluate(button => button.addEventListener('click', () => {
+        window.failure = null;
+      }, { capture: true, once: true }));
+      await retry.tap();
+      await expect(warning).toBeHidden();
+      await expect(retry).toBeHidden();
+      await expect(page.locator('#warnings')).toBeHidden();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+      await checkMenuKeyboard(page, page.locator('#close-menu'));
+      await expect(indicator).toBeHidden();
+      expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+    });
+  }
+
+  test('empty landscape player keeps the menu and exit usable', async ({ page }) => {
+    await page.setViewportSize({ width: 640, height: 360 });
+    await page.goto('./');
+    await expect(page.locator('#change-cartridge')).toBeEnabled();
+    await page.locator('#fullscreen').press('Enter');
+    await expect(page.locator(':fullscreen #exit-fullscreen')).toBeFocused();
+    await expect(page.locator('#empty')).toBeVisible();
+    await expect(page.locator('#choose-state')).toBeHidden();
+    await expect(page.locator('#hold-speed')).toBeDisabled();
+    await page.locator('#more-controls').tap();
+    await page.locator('#close-menu').tap();
+    await page.locator('#exit-fullscreen').tap();
+    await expect(page.locator('#fullscreen')).toBeFocused();
+  });
+
+  test('one set of preferences and state pickers works directly and in More', async ({ page, context }) => {
+    const client = await context.newCDPSession(page);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await openGame(page, false);
+    await page.locator('#display').selectOption('pixel');
+    await page.locator('#fullscreen').tap();
+    const more = page.locator('#more-controls');
+    const menu = page.locator('#player-menu');
+    await expect(more).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCSS('image-rendering', 'pixelated');
+    await page.locator('#volume').fill('37');
+    await page.locator('#mute').tap();
+    await page.locator('#save-state').tap();
+    await expect(page.locator('#load-state')).toBeEnabled();
+    await page.locator('#choose-state').tap();
+    await page.locator('#new-state').tap();
+    await expect(page.locator('#load-state')).toBeDisabled();
+    await page.locator('#save-data').tap();
+    await expect(page.locator('#save-profiles [aria-current=true]')).toBeVisible();
+    await page.locator('#close-save-data').tap();
+
+    await rotate(client, 480, 240);
+    await expect(page.locator('#volume')).toBeHidden();
+    const picture = await page.locator('canvas').boundingBox();
+    await more.tap();
+    await expect(page.locator('#close-menu')).toBeFocused();
+    await menu.getByRole('button', { name: 'Unmute' }).tap();
+    await expect(menu.locator('#volume')).toHaveValue('37');
+    await menu.locator('#volume').fill('61');
+    await menu.locator('#speed-multiplier').selectOption('0.75');
+    await menu.locator('#choose-state').tap();
+    await page.getByRole('button', { name: /^Select state saved/ }).tap();
+    await expect(menu.locator('#choose-state')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
+    await page.locator('#load-state').tap();
+    await expect(page.locator('#status')).toHaveText('State loaded.');
+    expect(await page.locator('canvas').boundingBox()).toEqual(picture);
+    await page.locator('#exit-fullscreen').tap();
+    await expect(page.locator('.toolbar #speed-multiplier')).toHaveValue('0.75');
+    await expect(page.locator('.toolbar #volume')).toHaveValue('61');
+  });
+
+  test('touch pads can be hidden and restored explicitly without changing gamepad input', async ({ page }) => {
+    await page.setViewportSize({ width: 500, height: 320 });
+    await page.addInitScript(() => {
+      const buttons = Array.from({ length: 16 }, () => ({ pressed: false }));
+      window.buttons = buttons;
+      navigator.getGamepads = () => [{ mapping: 'standard', index: 0, buttons, axes: [0, 0] }];
+    });
+    await openGame(page, false);
+    await page.locator('#fullscreen').tap();
+    await expect(page.locator(':fullscreen #dpad')).toBeVisible();
+    const more = page.locator('#more-controls');
+    await more.tap();
+    await page.getByRole('button', { name: 'Hide touch pads' }).tap();
+    await expect(page.locator('#dpad')).toBeHidden();
+    await checkFit(page, 500, 320, 0, 0, 0, 0, false);
+    await page.evaluate(() => { window.buttons[15].pressed = window.buttons[5].pressed = true; });
+    await expect(page.locator('#hold-speed')).toHaveAttribute('data-active', '');
+    await page.waitForFunction(() => window.machine.debug_peek_ram(2) === 1);
+    await page.evaluate(() => { window.buttons[15].pressed = window.buttons[5].pressed = false; });
+    await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
+    await more.tap();
+    await page.getByRole('button', { name: 'Show touch pads' }).tap();
+    await checkFit(page, 500, 320);
+  });
+
+  test('direction and speed have independent touch lifetimes during FDS play', async ({ page, context }) => {
+    await page.setViewportSize({ width: 640, height: 360 });
+    await page.addInitScript(() => {
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        window.rate = this.playbackRate.value;
+        return start.apply(this, args);
+      };
+      window.captures = {};
+      document.addEventListener('gotpointercapture', event => {
+        window.captures[event.target.id] = event.pointerId;
+      });
+    });
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    const speed = page.locator('#hold-speed');
+    const direction = page.locator('[data-pad="128"]');
+    const rewind = page.locator('#hold-rewind');
+    const rate = () => page.evaluate(() => window.rate);
+    const position = () => page.evaluate(() => window.machine.debug_peek_ram(0x11));
+    const touch = (type, touchPoints = []) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const point = async (button, id) => {
+      const { x, y, width, height } = await button.boundingBox();
+      return { x: x + width / 2, y: y + height / 2, id };
+    };
+    // CDP ends the entire touch sequence at once. Simulate the first
+    // finger lifting on its capture target, then end the other through CDP.
+    const lift = id => page.evaluate(id => {
+      document.getElementById(id).dispatchEvent(new PointerEvent('pointerup', {
+        pointerType: 'touch', pointerId: window.captures[id], bubbles: true,
+      }));
+    }, id);
+    await page.locator('#fullscreen').tap();
+    await page.locator(':fullscreen #speed-multiplier').selectOption('2');
+    const both = [await point(direction, 1), await point(speed, 2)];
+    async function holdBoth() {
+      await touch('touchStart', both);
+      await touch('touchMove', both.map(p => ({ ...p, x: p.x + 1 })));
+      await expect(direction).toHaveAttribute('data-active', '');
+      await expect(speed).toHaveAttribute('data-active', '');
+      await expect.poll(rate).toBe(2);
+    }
+    await holdBoth();
+    const start = await position();
+    await expect.poll(position).toBeGreaterThan(start + 10);
+    await lift('hold-speed');
+    await expect.poll(rate).toBe(1);
+    const normal = await position();
+    await expect.poll(position).toBeGreaterThan(normal);
+    await touch('touchEnd');
+    await expect(direction).not.toHaveAttribute('data-active');
+    await holdBoth();
+    await lift('dpad');
+    await expect(direction).not.toHaveAttribute('data-active');
+    await expect(speed).toHaveAttribute('data-active', '');
+    await touch('touchCancel');
+    await expect.poll(rate).toBe(1);
+    await holdBoth();
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await expect(direction).not.toHaveAttribute('data-active');
+    await expect(speed).not.toHaveAttribute('data-active');
+    await touch('touchEnd');
+    await touch('touchStart', [await point(rewind, 1)]);
+    await expect(rewind).toHaveAttribute('data-active', '');
+    await touch('touchEnd');
+    await expect(rewind).not.toHaveAttribute('data-active');
+    await expect.poll(rate).toBe(1);
+  });
 });
