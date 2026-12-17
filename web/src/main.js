@@ -79,8 +79,8 @@ function warn(category, message) {
   syncWarnings();
 }
 
-function landscapeResumeWarning() {
-  if (!presentation.hasAttribute('data-landscape') || !active?.timeline) return '';
+function mobileResumeWarning() {
+  if (!presentation.hasAttribute('data-mobile') || !active?.timeline) return '';
   return [warnings.get('session'), warnings.get('checkpoint')].filter(Boolean).join(' ');
 }
 
@@ -94,7 +94,7 @@ function syncWarnings() {
   get('warnings').hidden = parts.length === 0;
   get('retry-save').hidden = Boolean(pendingGame?.conflict) || (!pendingGame && !saveWarning);
   const fullscreenWarning = get('fullscreen-save-message');
-  const fullscreenText = [saveWarning, landscapeResumeWarning()].filter(Boolean).join(' ');
+  const fullscreenText = [saveWarning, mobileResumeWarning()].filter(Boolean).join(' ');
   if (fullscreenWarning.textContent !== fullscreenText) fullscreenWarning.textContent = fullscreenText;
   get('fullscreen-save-warning').hidden = !fullscreenText;
 }
@@ -150,8 +150,9 @@ function focusSaveControl(control) {
     else if (menu.contains(control) && !menu.open) get('more-controls').focus({ preventScroll: true });
     else control.focus({ preventScroll: true });
   };
-  if (document.fullscreenElement !== presentation && presentation.contains(control)) {
-    // Fullscreen styles can change a frame before fullscreenchange moves the controls back.
+  // The browser can exit a frame before fullscreenchange restores the
+  // page controls. Let that handler finish before restoring picker focus.
+  if (!document.fullscreenElement && gameButton.closest('[inert]')) {
     document.addEventListener('fullscreenchange', focus, { once: true });
   } else {
     focus();
@@ -578,6 +579,7 @@ async function insert(record, { rememberImport = false, selection, suppliedBios,
   get('inserted').title = name;
   gameButton.textContent = 'Change game';
   gamePicker.hidePopover();
+  if (presentation.hasAttribute('data-mobile')) presentation.scrollIntoView({ block: 'start' });
   notice('');
   warn('restore', '');
   if (rememberImport) {
@@ -948,7 +950,7 @@ get('reset').onclick = () => {
   });
 };
 async function retryActiveSave() {
-  const retryResume = Boolean(landscapeResumeWarning());
+  const retryResume = Boolean(mobileResumeWarning());
   if (active?.diskSave) await active.diskSave.finish(core);
   else await flushSave();
   if (await saves.retry(active?.save, core)) {

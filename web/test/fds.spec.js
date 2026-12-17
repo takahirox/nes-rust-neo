@@ -628,7 +628,10 @@ for (const layout of [
       await localBios(page);
       await loaded(page, multi);
       await booted(page);
-      await expect(drive(page)).toBeVisible();
+      const mobile = layout.name !== 'desktop';
+      if (mobile) await page.locator('#more-controls').tap();
+      await expect(drive(page)).toBeInViewport({ ratio: 1 });
+      if (mobile) await page.locator('#close-menu').tap();
       await expect(button(page, 'Fullscreen')).toBeInViewport({ ratio: 1 });
       await page.waitForFunction(() => {
         const canvas = document.querySelector('canvas');
@@ -641,12 +644,12 @@ for (const layout of [
 
       await button(page, 'Fullscreen').click();
       await expect(page.locator('#game-presentation:fullscreen')).toBeVisible();
-      if (layout.name === 'landscape') await page.locator('#more-controls').tap();
+      if (mobile) await page.locator('#more-controls').tap();
       await expect(drive(page)).toBeInViewport({ ratio: 1 });
       await expect(page.getByLabel('Disk side')).toBeInViewport({ ratio: 1 });
       await changeSide(page, 2);
       await expect.poll(() => frame(page)).not.toBe(initialFrame);
-      if (layout.name === 'landscape') {
+      if (mobile) {
         await button(page, 'Eject').tap();
         await expect(page.locator('#disk-status')).toHaveText('Drive empty');
         await button(page, 'Insert').tap();
