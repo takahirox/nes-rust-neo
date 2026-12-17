@@ -290,6 +290,9 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
       if (dpad.dataset.input === input) return;
       clear();
       dpad.dataset.input = input;
+      // With the D-pad buttons hidden, give Chromium a click target here
+      // so it won't redirect wide edge touches to a nearby button before pointerdown.
+      dpad.onclick = input === 'dpad' ? null : event => event.preventDefault();
       dpad.ariaLabel = input === 'dpad' ? 'Directional pad' : input === 'fixed' ? 'Fixed joystick' : 'Floating joystick';
     },
     setEnabled(value, canRewind, rewinding) {
