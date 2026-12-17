@@ -13,7 +13,7 @@ const dist = resolve(web, 'dist');
 await rm(dist, { recursive: true, force: true });
 await mkdir(dist);
 for (const name of [
-  'index.html', 'style.css', 'main.js', 'audio.js', 'controls.js', 'storage.js',
+  'index.html', 'style.css', 'main.js', 'audio.js', 'controls.js', 'fullscreen.js', 'storage.js',
   'disk-storage.js', 'save-storage.js', 'saves.js', 'rewind.js', 'wasm.js',
   'app.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
 ]) {
