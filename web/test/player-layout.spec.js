@@ -97,6 +97,42 @@ async function openGame(page, disk) {
     disk ? [0x10, 1] : [0, 0xa5]);
 }
 
+async function checkGestures(page, selectors, blocked) {
+  for (const selector of selectors) {
+    const result = await page.locator(selector).evaluate(element => {
+      const canceled = type => !element.dispatchEvent(new Event(type, { bubbles: true, cancelable: true }));
+      return {
+        unselectable: getComputedStyle(element).userSelect === 'none',
+        select: canceled('selectstart'), drag: canceled('dragstart'), menu: canceled('contextmenu'),
+      };
+    });
+    expect(result, selector).toEqual({ unselectable: blocked, select: blocked, drag: blocked, menu: blocked });
+  }
+}
+
+test('only gameplay suppresses native gestures on the page and in fullscreen', async ({ page }) => {
+  await openGame(page, true);
+  await checkGestures(page, ['.player', '.toolbar', '#play', '#hold-speed svg'], true);
+  await checkGestures(page, ['#inserted', '#cartridge-heading', '.options label:first-child',
+    '#help p:first-of-type', '#warnings', '#volume'], false);
+  for (const fullscreen of [false, true]) {
+    if (fullscreen) {
+      await page.locator('#fullscreen').click();
+      await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+    }
+    await checkGestures(page, ['.screen', '.picture', 'canvas', '#disk-side-label', '#disk-toggle',
+      '#hold-rewind', '#state-target'], true);
+    await checkGestures(page, ['#disk-side', '#speed-multiplier', '#status', '#fullscreen-save-message'], false);
+    await page.locator('#disk-side-label').dblclick();
+    expect(await page.evaluate(() => getSelection().toString())).toBe('');
+    await page.locator('#choose-state').click();
+    await checkGestures(page, ['#state-picker-title', '#state-message'], false);
+    await page.locator('#state-picker-title').dblclick({ position: { x: 8, y: 8 } });
+    expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Save');
+    await page.locator('#close-state-picker').click();
+  }
+});
+
 for (const { name, viewport, media = ['NES', 'FDS'] } of geometries) {
   test.describe(name, () => {
     test.use({ viewport, hasTouch: true, isMobile: true });
@@ -392,6 +428,181 @@ test.describe('mobile player', () => {
     await setScreen(client, width, height, right);
     await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
+
+  async function gapBetween(left, right) {
+    const a = await left.boundingBox();
+    const b = await right.boundingBox();
+    return { x: (a.x + a.width + b.x) / 2, y: a.y + a.height / 2 };
+  }
+
+  async function holdAndSlide(page, client, { x, y }, dx, dy = 0) {
+    const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', { x, y });
+    await page.waitForTimeout(750); // Hold through the long-press threshold.
+    await touch('touchMove', { x: x + dx, y: y + dy });
+    await touch('touchEnd');
+  }
+
+  for (const fullscreen of [false, true]) {
+    test(`compact More protects gameplay drags in ${fullscreen ? 'fullscreen' : 'normal'} play`, async ({ page, context }) => {
+      await openGame(page, false);
+      const client = await context.newCDPSession(page);
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+      }
+      const inset = fullscreen ? 30 : 0;
+      await rotate(client, 480, 240, 0, 0, inset, inset);
+      await page.locator('#more-controls').tap();
+      const actions = ['#play', '#reset'];
+      if (fullscreen) actions.push('#save-state');
+      for (const selector of actions) {
+        await page.locator(`#menu-options ${selector}`).dragTo(page.locator('#menu-title'));
+        expect(await page.evaluate(() => getSelection().isCollapsed), selector).toBe(true);
+      }
+      await checkGestures(page, ['#menu-options', ...actions, '#choose-state', '#state-target', '#save-data', '#mute'], true);
+      if (fullscreen) await checkGestures(page, ['#menu-options #state-controls', '#load-state'], true);
+      await checkGestures(page, ['#menu-title', '#status', '#control-settings label', '#menu-volume',
+        '#volume', '#menu-speed', '#speed-multiplier', '#toggle-pads'], false);
+      await page.locator('#menu-title').dblclick({ position: { x: 8, y: 8 } });
+      expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Player');
+    });
+  }
+
+  test('short slides from the Save/Load gap preserve live and saved progress', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const save = page.locator('#save-state');
+    const load = page.locator('#load-state');
+    const progress = () => page.evaluate(() => window.machine.debug_peek_ram(0x6000));
+    await save.tap();
+    await expect(load).toBeEnabled();
+    await page.locator('canvas').focus();
+    await page.keyboard.down('x');
+    await expect.poll(progress).toBe(1);
+    await page.keyboard.up('x');
+    await page.evaluate(() => {
+      window.stateClicks = [];
+      for (const button of document.querySelectorAll('#save-state, #load-state')) {
+        button.addEventListener('click', () => window.stateClicks.push(button.id));
+      }
+    });
+
+    for (const layout of ['portrait', 'fullscreen', 'more']) {
+      if (layout === 'fullscreen') {
+        await page.locator('#fullscreen').tap();
+        await rotate(client, 844, 390);
+        await expect(page.locator(':fullscreen[data-landscape] #save-state')).toBeVisible();
+      } else if (layout === 'more') {
+        await rotate(client, 480, 240, 0, 0, 30, 30);
+        await expect(page.locator(':fullscreen #player-menu #state-controls')).toBeAttached();
+        await page.locator('#more-controls').tap();
+        await save.scrollIntoViewIfNeeded();
+      }
+      const gap = await gapBetween(save, load);
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, gap)).toBe('state-controls');
+      for (const [dx, dy] of [[-7, 0], [7, 0], [0, 5]]) {
+        await holdAndSlide(page, client, gap, dx, dy);
+        expect(await page.evaluate(() => window.stateClicks)).toEqual([]);
+        expect(await progress()).toBe(1);
+      }
+    }
+    // Keyboard activation still loads the original, unmodified snapshot.
+    await load.press('Enter');
+    await expect(page.locator('#status')).toHaveText('State loaded.');
+    expect(await progress()).toBe(0);
+  });
+
+  test('slides from the Mute/Volume gap leave volume unchanged and direct drags work', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const volume = page.locator('#volume');
+    const gap = await gapBetween(page.locator('#mute'), volume);
+    // Catch even a transient change on touchstart, before the slide.
+    await volume.evaluate(input => {
+      window.volumeChanges = [];
+      input.addEventListener('input', () => window.volumeChanges.push(input.value));
+    });
+    // At the midpoint Chromium targets the input. Just left of it the
+    // touch can start on the button and generate a mousedown on the input.
+    for (const x of [gap.x, gap.x - 1.5]) {
+      await holdAndSlide(page, client, { x, y: gap.y }, 7);
+      expect(await page.evaluate(() => window.volumeChanges)).toEqual([]);
+      await expect(volume).toHaveValue('100');
+    }
+    const { x, y, width, height } = await volume.boundingBox();
+    const drag = (type, offset) => client.send('Input.dispatchTouchEvent', {
+      type, touchPoints: [{ x: x + offset, y: y + height / 2 }],
+    });
+    await drag('touchStart', width - 8);
+    await drag('touchMove', width / 2);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(volume).toHaveValue('50');
+  });
+
+  test('only a direct tap opens the speed selector after slides from the gap', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const multiplier = page.locator('#speed-multiplier');
+    const gap = await gapBetween(page.locator('#hold-speed'), multiplier);
+    const open = page.locator('#speed-multiplier:open');
+    for (const x of [gap.x, gap.x - 1.5]) {
+      await holdAndSlide(page, client, { x, y: gap.y }, 7);
+      await expect(open).toHaveCount(0);
+    }
+    await multiplier.tap();
+    await expect(open).toHaveCount(1);
+    await page.keyboard.press('Escape');
+  });
+
+  test('touch drags across the player leave no selection or neighboring press', async ({ page, context }) => {
+    await openGame(page, true);
+    const client = await context.newCDPSession(page);
+    const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const center = async selector => {
+      const { x, y, width, height } = await page.locator(selector).boundingBox();
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await rotate(client, 844, 390);
+        await expect(page.locator(':fullscreen[data-landscape]')).toBeVisible();
+      }
+      await checkGestures(page, ['.game-presentation', '.left-controls', '#dpad', '.action-buttons',
+        '[data-pad="1"]', '#right-tools', '#more-controls', '#hold-speed'], true);
+      // Exercise More independently of the canceled rewind drag.
+      const menu = page.locator('#player-menu');
+      await page.locator('#more-controls').tap();
+      await expect(menu).toBeVisible();
+      await checkGestures(page, ['#menu-title', '#control-settings label', '#disk-side', '#status'], false);
+      await checkGestures(page, ['#disk-side-label', '#disk-toggle'], true);
+      await page.locator('#close-menu').tap();
+      await expect(menu).toBeHidden();
+
+      // Chromium may redirect a touch in the gap between A and B to a button.
+      for (const [selector, held] of [
+        ['canvas', false], ['.action-buttons', false],
+        ['[data-pad="1"]', true], ['#hold-speed', true], ['#hold-rewind', true],
+      ]) {
+        if (held) await expect(page.locator(selector)).toBeEnabled();
+        await touch('touchStart', await center(selector));
+        if (held) {
+          await expect(page.locator(selector)).toHaveAttribute('data-active', '');
+        } else {
+          // Give the emulator a frame to sample any misdirected input.
+          await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          await expect(page.locator('.touch [data-active]')).toHaveCount(0);
+        }
+        await touch('touchMove', await center('#more-controls'));
+        await touch(fullscreen ? 'touchCancel' : 'touchEnd');
+        await expect(menu).toBeHidden();
+        await expect(page.locator('.touch [data-active]')).toHaveCount(0);
+        expect(await page.evaluate(() => getSelection().toString())).toBe('');
+      }
+      await expect(page.locator('#save-state')).toBeEnabled();
+    }
+  });
 
   test('fresh launch keeps Open game over the safe picture and the player in view', async ({ page, context }) => {
     const client = await context.newCDPSession(page);
