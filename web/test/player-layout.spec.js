@@ -429,10 +429,23 @@ test.describe('mobile player', () => {
     await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
 
+  async function gapBetween(left, right) {
+    const a = await left.boundingBox();
+    const b = await right.boundingBox();
+    return { x: (a.x + a.width + b.x) / 2, y: a.y + a.height / 2 };
+  }
+
+  async function holdAndSlide(page, client, { x, y }, dx, dy = 0) {
+    const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+    await touch('touchStart', { x, y });
+    await page.waitForTimeout(750); // Hold through the long-press threshold.
+    await touch('touchMove', { x: x + dx, y: y + dy });
+    await touch('touchEnd');
+  }
+
   test('short slides from the Save/Load gap preserve live and saved progress', async ({ page, context }) => {
     await openGame(page, false);
     const client = await context.newCDPSession(page);
-    const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
     const save = page.locator('#save-state');
     const load = page.locator('#load-state');
     const progress = () => page.evaluate(() => window.machine.debug_peek_ram(0x6000));
@@ -449,22 +462,21 @@ test.describe('mobile player', () => {
       }
     });
 
-    for (const fullscreen of [false, true]) {
-      if (fullscreen) {
+    for (const layout of ['portrait', 'fullscreen', 'more']) {
+      if (layout === 'fullscreen') {
         await page.locator('#fullscreen').tap();
         await rotate(client, 844, 390);
         await expect(page.locator(':fullscreen[data-landscape] #save-state')).toBeVisible();
+      } else if (layout === 'more') {
+        await rotate(client, 480, 240, 0, 0, 30, 30);
+        await expect(page.locator(':fullscreen #player-menu #state-controls')).toBeAttached();
+        await page.locator('#more-controls').tap();
+        await save.scrollIntoViewIfNeeded();
       }
-      const left = await save.boundingBox();
-      const right = await load.boundingBox();
-      const x = (left.x + left.width + right.x) / 2;
-      const y = left.y + left.height / 2;
-      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, { x, y })).toBe('state-controls');
-      for (const [dx, dy] of [[-7, 0], [0, 5]]) {
-        await touch('touchStart', { x, y });
-        await page.waitForTimeout(750); // Hold through the long-press threshold.
-        await touch('touchMove', { x: x + dx, y: y + dy });
-        await touch('touchEnd');
+      const gap = await gapBetween(save, load);
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, gap)).toBe('state-controls');
+      for (const [dx, dy] of [[-7, 0], [7, 0], [0, 5]]) {
+        await holdAndSlide(page, client, gap, dx, dy);
         expect(await page.evaluate(() => window.stateClicks)).toEqual([]);
         expect(await progress()).toBe(1);
       }
@@ -473,6 +485,48 @@ test.describe('mobile player', () => {
     await load.press('Enter');
     await expect(page.locator('#status')).toHaveText('State loaded.');
     expect(await progress()).toBe(0);
+  });
+
+  test('slides from the Mute/Volume gap leave volume unchanged and direct drags work', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const volume = page.locator('#volume');
+    const gap = await gapBetween(page.locator('#mute'), volume);
+    // Catch even a transient change on touchstart, before the slide.
+    await volume.evaluate(input => {
+      window.volumeChanges = [];
+      input.addEventListener('input', () => window.volumeChanges.push(input.value));
+    });
+    // At the midpoint Chromium targets the input. Just left of it the
+    // touch can start on the button and generate a mousedown on the input.
+    for (const x of [gap.x, gap.x - 1.5]) {
+      await holdAndSlide(page, client, { x, y: gap.y }, 7);
+      expect(await page.evaluate(() => window.volumeChanges)).toEqual([]);
+      await expect(volume).toHaveValue('100');
+    }
+    const { x, y, width, height } = await volume.boundingBox();
+    const drag = (type, offset) => client.send('Input.dispatchTouchEvent', {
+      type, touchPoints: [{ x: x + offset, y: y + height / 2 }],
+    });
+    await drag('touchStart', width - 8);
+    await drag('touchMove', width / 2);
+    await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(volume).toHaveValue('50');
+  });
+
+  test('only a direct tap opens the speed selector after slides from the gap', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const multiplier = page.locator('#speed-multiplier');
+    const gap = await gapBetween(page.locator('#hold-speed'), multiplier);
+    const open = page.locator('#speed-multiplier:open');
+    for (const x of [gap.x, gap.x - 1.5]) {
+      await holdAndSlide(page, client, { x, y: gap.y }, 7);
+      await expect(open).toHaveCount(0);
+    }
+    await multiplier.tap();
+    await expect(open).toHaveCount(1);
+    await page.keyboard.press('Escape');
   });
 
   test('touch drags across the player leave no selection or neighboring press', async ({ page, context }) => {

@@ -36,21 +36,35 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     player.addEventListener(type, preventNativeGesture);
   }
 
-  // Chromium can redirect pointerdown and the resulting click to different
-  // buttons. Hit-test the primary touch before layout or focus can change.
+  // Chromium can redirect pointerdown and the resulting mouse events to
+  // different controls. Hit-test before layout or focus can change.
   let touchStart;
   player.addEventListener('pointerdown', event => {
     if (event.pointerType !== 'touch' || !event.isPrimary) return;
     const hit = document.elementFromPoint(event.clientX, event.clientY);
-    touchStart = { id: event.pointerId, button: hit?.closest('button') };
+    touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
   }, true);
   player.addEventListener('click', event => {
     if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
     const button = event.target.closest('button');
-    if (button && isGameplay(button) && button !== touchStart.button) {
+    // Compact layouts move gameplay actions into More's options group.
+    if (button && button !== touchStart.control && (isGameplay(button) || button.closest('#menu-options'))) {
       event.preventDefault();
       event.stopPropagation();
     }
+  }, true);
+
+  // A range can change on touchstart itself, even before the finger lifts.
+  const volume = player.querySelector('#volume');
+  volume.addEventListener('touchstart', event => {
+    const { clientX, clientY } = event.changedTouches[0];
+    if (document.elementFromPoint(clientX, clientY) !== volume) event.preventDefault();
+  }, { passive: false });
+  // Native controls can also activate on the synthesized mousedown, before click.
+  player.addEventListener('mousedown', event => {
+    if (!event.sourceCapabilities?.firesTouchEvents || !touchStart) return;
+    const input = event.target.closest('#volume, #speed-multiplier, #disk-side');
+    if (input && input !== touchStart.control) event.preventDefault();
   }, true);
 
   const keyboard = new Set();
