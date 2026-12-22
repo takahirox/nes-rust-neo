@@ -19,6 +19,20 @@ export function joystickMask(x, y, previous = 0) {
 }
 
 export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
+  // Follow the nearest region as controls move between the player and More.
+  const player = panel.closest('.player');
+  function preventNativeGesture(event) {
+    const target = event.target instanceof Element ? event.target : event.target.parentElement;
+    const region = target.closest(
+      '.player, #disk-controls, dialog, .game-entry, .options, #control-settings, #status, ' +
+      '#fullscreen-save-warning, input, textarea, select, [contenteditable]'
+    );
+    if (region === player || region.id === 'disk-controls') event.preventDefault();
+  }
+  for (const type of ['selectstart', 'dragstart', 'contextmenu']) {
+    player.addEventListener(type, preventNativeGesture);
+  }
+
   const keyboard = new Set();
   const pointers = new Map();
   const keyboardButtons = new Set();
@@ -64,7 +78,6 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
       update();
     }
 
-    button.addEventListener('contextmenu', event => event.preventDefault());
     button.addEventListener('pointerdown', event => {
       if (button.disabled || !capture(button, event)) return;
       heldPointers.add(event.pointerId);
@@ -187,6 +200,13 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   }
   function capture(target, event) {
     if (event.button !== 0) return false;
+    // Chromium can retarget a touch in a gap to a nearby button. Check
+    // only the starting point so captured drags can still leave the pad.
+    if (event.pointerType === 'touch') {
+      const { left, right, top, bottom } = target.getBoundingClientRect();
+      const { clientX, clientY } = event;
+      if (clientX < left || clientX >= right || clientY < top || clientY >= bottom) return false;
+    }
     event.preventDefault();
     target.setPointerCapture(event.pointerId);
     return true;
@@ -226,7 +246,6 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     const top = Math.max(rect.top - y, Math.min(rect.bottom - y, dy * scale));
     knob.style.transform = `translate(${left}px, ${top}px)`;
   }
-  panel.addEventListener('contextmenu', event => event.preventDefault());
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     panel.addEventListener(type, event => release(event.pointerId));
   }
