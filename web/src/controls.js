@@ -21,12 +21,13 @@ export function joystickMask(x, y, previous = 0) {
 export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
   // Follow the nearest region as controls move between the player and More.
   const player = panel.closest('.player');
+  const gameplay = '.player, #disk-controls, #menu-options';
   function isGameplay(target) {
     const region = target.closest(
-      '.player, #disk-controls, dialog, .game-entry, .options, #control-settings, #status, ' +
-      '#fullscreen-save-warning, input, textarea, select, [contenteditable]'
+      `${gameplay}, dialog, .game-entry, .options, #control-settings, #status, #fullscreen-save-warning, ` +
+      '#menu-volume, #menu-speed, #toggle-pads, input, textarea, select, [contenteditable]'
     );
-    return region === player || region.id === 'disk-controls';
+    return region.matches(gameplay);
   }
   function preventNativeGesture(event) {
     const target = event.target instanceof Element ? event.target : event.target.parentElement;
@@ -47,7 +48,7 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   player.addEventListener('click', event => {
     if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
     const button = event.target.closest('button');
-    // Compact layouts move gameplay actions into More's options group.
+    // Guard settings buttons in More against redirected taps too.
     if (button && button !== touchStart.control && (isGameplay(button) || button.closest('#menu-options'))) {
       event.preventDefault();
       event.stopPropagation();
