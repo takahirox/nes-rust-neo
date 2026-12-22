@@ -429,6 +429,52 @@ test.describe('mobile player', () => {
     await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top, left, right, bottom } });
   }
 
+  test('short slides from the Save/Load gap preserve live and saved progress', async ({ page, context }) => {
+    await openGame(page, false);
+    const client = await context.newCDPSession(page);
+    const touch = (type, ...touchPoints) => client.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const save = page.locator('#save-state');
+    const load = page.locator('#load-state');
+    const progress = () => page.evaluate(() => window.machine.debug_peek_ram(0x6000));
+    await save.tap();
+    await expect(load).toBeEnabled();
+    await page.locator('canvas').focus();
+    await page.keyboard.down('x');
+    await expect.poll(progress).toBe(1);
+    await page.keyboard.up('x');
+    await page.evaluate(() => {
+      window.stateClicks = [];
+      for (const button of document.querySelectorAll('#save-state, #load-state')) {
+        button.addEventListener('click', () => window.stateClicks.push(button.id));
+      }
+    });
+
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await rotate(client, 844, 390);
+        await expect(page.locator(':fullscreen[data-landscape] #save-state')).toBeVisible();
+      }
+      const left = await save.boundingBox();
+      const right = await load.boundingBox();
+      const x = (left.x + left.width + right.x) / 2;
+      const y = left.y + left.height / 2;
+      expect(await page.evaluate(({ x, y }) => document.elementFromPoint(x, y).id, { x, y })).toBe('state-controls');
+      for (const [dx, dy] of [[-7, 0], [0, 5]]) {
+        await touch('touchStart', { x, y });
+        await page.waitForTimeout(750); // Hold through the long-press threshold.
+        await touch('touchMove', { x: x + dx, y: y + dy });
+        await touch('touchEnd');
+        expect(await page.evaluate(() => window.stateClicks)).toEqual([]);
+        expect(await progress()).toBe(1);
+      }
+    }
+    // Keyboard activation still loads the original, unmodified snapshot.
+    await load.press('Enter');
+    await expect(page.locator('#status')).toHaveText('State loaded.');
+    expect(await progress()).toBe(0);
+  });
+
   test('touch drags across the player leave no selection or neighboring press', async ({ page, context }) => {
     await openGame(page, true);
     const client = await context.newCDPSession(page);
@@ -445,6 +491,15 @@ test.describe('mobile player', () => {
       }
       await checkGestures(page, ['.game-presentation', '.left-controls', '#dpad', '.action-buttons',
         '[data-pad="1"]', '#right-tools', '#more-controls', '#hold-speed'], true);
+      // Exercise More independently of the canceled rewind drag.
+      const menu = page.locator('#player-menu');
+      await page.locator('#more-controls').tap();
+      await expect(menu).toBeVisible();
+      await checkGestures(page, ['#menu-title', '#control-settings label', '#disk-side', '#status'], false);
+      await checkGestures(page, ['#disk-side-label', '#disk-toggle'], true);
+      await page.locator('#close-menu').tap();
+      await expect(menu).toBeHidden();
+
       // Chromium may redirect a touch in the gap between A and B to a button.
       for (const [selector, held] of [
         ['canvas', false], ['.action-buttons', false],
@@ -461,14 +516,11 @@ test.describe('mobile player', () => {
         }
         await touch('touchMove', await center('#more-controls'));
         await touch(fullscreen ? 'touchCancel' : 'touchEnd');
-        await expect(page.locator('#player-menu')).toBeHidden();
+        await expect(menu).toBeHidden();
         await expect(page.locator('.touch [data-active]')).toHaveCount(0);
         expect(await page.evaluate(() => getSelection().toString())).toBe('');
       }
-      await page.locator('#more-controls').tap();
-      await checkGestures(page, ['#menu-title', '#control-settings label', '#disk-side', '#status'], false);
-      await checkGestures(page, ['#disk-side-label', '#disk-toggle'], true);
-      await page.locator('#close-menu').tap();
+      await expect(page.locator('#save-state')).toBeEnabled();
     }
   });
 

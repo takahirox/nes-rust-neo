@@ -21,17 +21,37 @@ export function joystickMask(x, y, previous = 0) {
 export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
   // Follow the nearest region as controls move between the player and More.
   const player = panel.closest('.player');
-  function preventNativeGesture(event) {
-    const target = event.target instanceof Element ? event.target : event.target.parentElement;
+  function isGameplay(target) {
     const region = target.closest(
       '.player, #disk-controls, dialog, .game-entry, .options, #control-settings, #status, ' +
       '#fullscreen-save-warning, input, textarea, select, [contenteditable]'
     );
-    if (region === player || region.id === 'disk-controls') event.preventDefault();
+    return region === player || region.id === 'disk-controls';
+  }
+  function preventNativeGesture(event) {
+    const target = event.target instanceof Element ? event.target : event.target.parentElement;
+    if (isGameplay(target)) event.preventDefault();
   }
   for (const type of ['selectstart', 'dragstart', 'contextmenu']) {
     player.addEventListener(type, preventNativeGesture);
   }
+
+  // Chromium can redirect pointerdown and the resulting click to different
+  // buttons. Hit-test the primary touch before layout or focus can change.
+  let touchStart;
+  player.addEventListener('pointerdown', event => {
+    if (event.pointerType !== 'touch' || !event.isPrimary) return;
+    const hit = document.elementFromPoint(event.clientX, event.clientY);
+    touchStart = { id: event.pointerId, button: hit?.closest('button') };
+  }, true);
+  player.addEventListener('click', event => {
+    if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
+    const button = event.target.closest('button');
+    if (button && isGameplay(button) && button !== touchStart.button) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
 
   const keyboard = new Set();
   const pointers = new Map();
