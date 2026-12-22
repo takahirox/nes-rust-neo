@@ -87,15 +87,15 @@ button:hover:enabled { background: #edf0ec; }
   align-items: center;
   gap: 16px 32px;
 }
-/* Include grid gaps and the disk controls even when they move into More.
+/* Include gaps and gameplay actions even when they move into More.
    Keep touch-action: none limited to controls that capture gestures. */
-.player, .game-presentation, #disk-controls {
+.player, .game-presentation, #disk-controls, #menu-options {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
 }
 .player :is(dialog, .game-entry, .options, #control-settings, #status, #fullscreen-save-warning,
-            input, textarea, select, [contenteditable]) {
+            #menu-volume, #menu-speed, #toggle-pads, input, textarea, select, [contenteditable]) {
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;

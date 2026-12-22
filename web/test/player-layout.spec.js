@@ -443,6 +443,32 @@ test.describe('mobile player', () => {
     await touch('touchEnd');
   }
 
+  for (const fullscreen of [false, true]) {
+    test(`compact More protects gameplay drags in ${fullscreen ? 'fullscreen' : 'normal'} play`, async ({ page, context }) => {
+      await openGame(page, false);
+      const client = await context.newCDPSession(page);
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+      }
+      const inset = fullscreen ? 30 : 0;
+      await rotate(client, 480, 240, 0, 0, inset, inset);
+      await page.locator('#more-controls').tap();
+      const actions = ['#play', '#reset'];
+      if (fullscreen) actions.push('#save-state');
+      for (const selector of actions) {
+        await page.locator(`#menu-options ${selector}`).dragTo(page.locator('#menu-title'));
+        expect(await page.evaluate(() => getSelection().isCollapsed), selector).toBe(true);
+      }
+      await checkGestures(page, ['#menu-options', ...actions, '#choose-state', '#state-target', '#save-data', '#mute'], true);
+      if (fullscreen) await checkGestures(page, ['#menu-options #state-controls', '#load-state'], true);
+      await checkGestures(page, ['#menu-title', '#status', '#control-settings label', '#menu-volume',
+        '#volume', '#menu-speed', '#speed-multiplier', '#toggle-pads'], false);
+      await page.locator('#menu-title').dblclick({ position: { x: 8, y: 8 } });
+      expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Player');
+    });
+  }
+
   test('short slides from the Save/Load gap preserve live and saved progress', async ({ page, context }) => {
     await openGame(page, false);
     const client = await context.newCDPSession(page);
