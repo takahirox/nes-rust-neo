@@ -549,8 +549,9 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 .action-buttons button { border-radius: 50%; background: #e5e8e2; width: 52px; height: 52px; transform: translateY(6px); }
 .face-pair {
   display: grid;
-  place-items: center;
-  flex: 1 0 28px;
+  place-content: center;
+  flex: 0 0 28px;
+  min-width: 0;
   height: 40px;
   border: 1px solid #79b6a0;
   border-radius: 8px;

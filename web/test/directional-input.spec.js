@@ -467,6 +467,50 @@ test('a held circle tolerates 2px of jitter and re-engages without a delay', asy
 
 for (const slide of [true, false]) {
   for (const combinations of [true, false]) {
+    test(`compact face strip owns wide touches with slide ${slide} and combinations ${combinations}`, async ({ page }) => {
+      const touch = await startGame(page);
+      await page.locator('#slide-input').setChecked(slide);
+      await page.locator('#adjacent-combinations').setChecked(combinations);
+      await page.evaluate(() => scrollTo(0, 0));
+      await page.setViewportSize({ width: 480, height: 240 });
+      const client = await page.context().newCDPSession(page);
+      await client.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 30, bottom: 30 } });
+      await page.evaluate(() => {
+        window.neighborClicks = [];
+        for (const button of document.querySelectorAll('#hold-speed, [data-pad="8"]')) {
+          button.addEventListener('click', () => window.neighborClicks.push(button.textContent));
+        }
+      });
+      const pairMask = combinations ? 0xc0 : 0;
+      for (const fullscreen of [false, true]) {
+        if (fullscreen) {
+          await page.locator('#fullscreen').tap();
+          await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+        }
+        await expect(page.locator('.action-buttons')).toHaveCSS('height', '44px');
+        const a = await center(page.locator('[data-pad="1"]'));
+        // The hidden strip keeps the same box when combinations are off.
+        const gap = await page.locator('.face-pair').evaluate(element => element.getBoundingClientRect().toJSON());
+        for (const y of [gap.top + 6, gap.bottom - 6]) {
+          const point = { x: gap.left + gap.width / 2, y, id: 1, radiusX: 18, radiusY: 18 };
+          // A stationary tap can synthesize a click that a drag would suppress.
+          await touch('touchStart', point);
+          await touch('touchEnd');
+          await touch('touchStart', point);
+          await nextFrame(page);
+          await expectPad(page, pairMask);
+          await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
+          await touch('touchMove', a);
+          await nextFrame(page);
+          await expectPad(page, slide ? 0x80 : pairMask);
+          await touch('touchEnd');
+          await nextFrame(page);
+          await expectPad(page, 0);
+        }
+        expect(await page.evaluate(() => window.neighborClicks)).toEqual([]);
+      }
+    });
+
     test(`live face settings with slide ${slide} and combinations ${combinations}`, async ({ page }) => {
       const touch = await startGame(page);
       const a = await center(page.locator('[data-pad="1"]'));
