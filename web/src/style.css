@@ -210,12 +210,22 @@ canvas:focus-visible { outline-offset: -3px; }
 #volume { width: 96px; height: 44px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .options label { display: flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
 .options select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
-.toolbar #control-settings { display: none; }
-.player:has([data-mobile]) .toolbar #control-settings { display: block; }
-#control-settings label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
-#control-settings label:first-child { flex-wrap: wrap; }
+#control-settings { font-size: 13px; }
+#control-settings label:not(.wake-setting) { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.player:not(:has([data-mobile])) .toolbar #control-settings label:not(.wake-setting) { display: none; }
+.direction-setting { flex-wrap: wrap; }
 #control-settings input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 #directional-input { padding: 4px 8px; }
+.wake-setting {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#keep-awake { grid-row: span 2; cursor: pointer; }
+#wake-lock-status { color: var(--muted); font-size: 12px; }
 /* Keep the live region and its space through wrapping, replacement, and clearing. */
 #status {
   grid-area: 3 / 1 / 4 / -1;

@@ -14,7 +14,7 @@ await rm(dist, { recursive: true, force: true });
 await mkdir(dist);
 for (const name of [
   'index.html', 'style.css', 'main.js', 'audio.js', 'controls.js', 'fullscreen.js', 'storage.js',
-  'disk-storage.js', 'save-storage.js', 'saves.js', 'rewind.js', 'wasm.js',
+  'disk-storage.js', 'save-storage.js', 'saves.js', 'rewind.js', 'wake-lock.js', 'wasm.js',
   'app.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
 ]) {
   await copyFile(resolve(web, 'src', name), resolve(dist, name));

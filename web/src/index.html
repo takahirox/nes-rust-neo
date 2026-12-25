@@ -217,13 +217,18 @@
               </select></label>
             </div>
             <div id="control-settings" role="group" aria-label="Controls">
-              <label>Directional input <select id="directional-input">
+              <label class="direction-setting">Directional input <select id="directional-input">
                 <option value="dpad">D-pad</option>
                 <option value="fixed" selected>Fixed joystick</option>
                 <option value="floating">Floating joystick</option>
               </select></label>
               <label><input id="slide-input" type="checkbox" checked>Slide input</label>
               <label><input id="adjacent-combinations" type="checkbox" checked>Adjacent button combinations</label>
+              <label class="wake-setting">
+                <input type="checkbox" id="keep-awake" aria-labelledby="wake-lock-label" aria-describedby="wake-lock-status" checked>
+                <span id="wake-lock-label">Keep screen awake while playing</span>
+                <small id="wake-lock-status" role="status"></small>
+              </label>
             </div>
           </div>
         </div>

@@ -8,7 +8,7 @@ const dist = new URL('web/dist/', root);
 const shell = [
   'app.webmanifest', 'apple-touch-icon.png', 'audio.js', 'controls.js', 'disk-storage.js', 'fullscreen.js',
   'icon-192.png', 'icon-512.png', 'index.html', 'main.js', 'nes_wasm.wasm',
-  'rewind.js', 'save-storage.js', 'saves.js', 'storage.js', 'style.css', 'wasm.js',
+  'rewind.js', 'save-storage.js', 'saves.js', 'storage.js', 'style.css', 'wake-lock.js', 'wasm.js',
 ];
 const workerName = 'service-worker.js';
 const expected = [...shell, workerName].sort();
