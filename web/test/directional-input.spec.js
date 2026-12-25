@@ -708,11 +708,15 @@ test('wide neutral starts in both system gaps stay independent across phone layo
   });
   for (const [width, height] of [[320, 568], [640, 360]]) {
     await page.setViewportSize({ width, height });
+    const orientation = width > height ? '[data-landscape]' : ':not([data-landscape])';
+    await expect(page.locator(`#game-presentation${orientation}`)).toBeVisible();
     for (const fullscreen of [false, true]) {
       if (fullscreen) {
         await page.locator('#fullscreen').tap();
         await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
       }
+      // Let ResizeObserver finish fitting the tools before measuring either control.
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await page.evaluate(() => { window.accidentalClicks = []; });
       const below = async (selector, id) => {
         const box = await page.locator(selector).boundingBox();
