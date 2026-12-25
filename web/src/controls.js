@@ -58,12 +58,14 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
         touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
       }
     }
-    // A wide contact in the strip can be delivered to Speed or Start.
-    // Claim it before the neighboring control handles pointerdown.
-    if (face.contains(hit)) {
-      if (!face.contains(event.target)) event.stopPropagation();
-      startFace(event);
-    }
+    // A wide contact can be delivered to a neighboring control. Route
+    // only starts on the exposed part of the landing surface, before
+    // Speed, Start, etc. can handle a redirected pointerdown.
+    const landing = hit?.closest('.pad-landing');
+    if (landing !== faceLanding && landing !== directionLanding) return;
+    if (!landing.contains(event.target)) event.stopPropagation();
+    if (landing === faceLanding) startFace(event);
+    else startDirection(event);
   }, true);
   player.addEventListener('click', event => {
     if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
@@ -75,11 +77,18 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     }
   }, true);
 
-  // A range can change on touchstart itself, even before the finger lifts.
+  // Pointer capture doesn't change which element supplies touch-action.
+  // Block scrolling on redirected landing starts before it cancels the drag.
+  // A redirected touch can also change the volume range on touchstart itself.
   const volume = player.querySelector('#volume');
-  volume.addEventListener('touchstart', event => {
-    const { clientX, clientY } = event.changedTouches[0];
-    if (document.elementFromPoint(clientX, clientY) !== volume) event.preventDefault();
+  player.addEventListener('touchstart', event => {
+    for (const { clientX, clientY, target } of event.changedTouches) {
+      const hit = document.elementFromPoint(clientX, clientY);
+      const landing = hit?.closest('.pad-landing');
+      if ((landing && !landing.contains(target)) || (target === volume && hit !== volume)) {
+        event.preventDefault();
+      }
+    }
   }, { passive: false });
   // Native controls can also activate on the synthesized mousedown, before click.
   player.addEventListener('mousedown', event => {
@@ -89,10 +98,11 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   }, true);
 
   const keyboard = new Set();
-  const pointers = new Map();
+  const systemPointers = new Map();
   const keyboardButtons = new Set();
   const buttons = [...panel.querySelectorAll('[data-pad]')];
   const face = panel.querySelector('.action-buttons');
+  const faceLanding = face.closest('.pad-landing');
   const singles = [...face.querySelectorAll('[data-pad]')];
   const pair = face.querySelector('.face-pair');
   const facePointers = new Map();
@@ -100,6 +110,9 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   let slideInput;
   let combinations;
   const dpad = panel.querySelector('#dpad');
+  const directionLanding = dpad.closest('.pad-landing');
+  const directionPointers = new Map();
+  let directionBounds;
   const base = dpad.querySelector('.stick-base');
   const knob = base.querySelector('.stick-knob');
   let touchEnabled = false;
@@ -212,7 +225,8 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   function clearTouches() {
     // Leave native capture in place until lift so an old contact cannot
     // land on another control. Ignore further moves from that contact.
-    pointers.clear();
+    systemPointers.clear();
+    directionPointers.clear();
     facePointers.clear();
     pair.removeAttribute('data-active');
     resetStick();
@@ -256,30 +270,25 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   });
 
   function direction(event) {
-    const rect = dpad.getBoundingClientRect();
+    const rect = directionBounds;
+    if (!contains(rect, event.clientX, event.clientY)) return 0;
     const x = (event.clientX - rect.left) / rect.width;
     const y = (event.clientY - rect.top) / rect.height;
-    if (x < -.15 || x > 1.15 || y < -.15 || y > 1.15) return 0;
     return (x < 1 / 3 ? 64 : x > 2 / 3 ? 128 : 0) | (y < 1 / 3 ? 16 : y > 2 / 3 ? 32 : 0);
   }
-  function capture(target, event) {
+  function capture(target, event, surface = target) {
     if (event.button !== 0) return false;
     // Chromium can retarget a touch in a gap to a nearby button. Check
     // only the starting point so captured drags can still leave the pad.
     if (event.pointerType === 'touch' &&
-        !contains(target.getBoundingClientRect(), event.clientX, event.clientY)) return false;
+        !contains(surface.getBoundingClientRect(), event.clientX, event.clientY)) return false;
     event.preventDefault();
     target.setPointerCapture(event.pointerId);
     return true;
   }
-  function start(target, event, mask) {
-    if (!touchEnabled || !enabled() || !capture(target, event)) return false;
-    pointers.set(event.pointerId, mask);
-    gesture();
-    return true;
-  }
   function release(pointerId) {
-    pointers.delete(pointerId);
+    systemPointers.delete(pointerId);
+    directionPointers.delete(pointerId);
     facePointers.delete(pointerId);
     if (stick?.id === pointerId) resetStick();
   }
@@ -304,13 +313,18 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     }
     return 0;
   }
-  // Give Chromium a target for neutral starts between the buttons too.
-  face.addEventListener('click', event => event.preventDefault());
+  // Give Chromium a click target even in the empty margins so a wide
+  // touch is less likely to be redirected to a nearby native control.
+  for (const landing of [faceLanding, directionLanding]) {
+    landing.addEventListener('click', event => event.preventDefault());
+  }
   function startFace(event) {
-    if (!touchEnabled || !enabled() || !capture(face, event)) return;
+    if (!touchEnabled || !enabled()) return;
     checkFaceLayout();
     if (!facePointers.size) faceBounds = face.getBoundingClientRect();
-    facePointers.set(event.pointerId, faceMask(event));
+    const mask = faceMask(event);
+    if ((!slideInput && !mask) || !capture(face, event, faceLanding)) return;
+    facePointers.set(event.pointerId, mask);
     gesture();
   }
   face.addEventListener('pointermove', event => {
@@ -319,48 +333,72 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     checkFaceLayout();
     if (facePointers.has(id)) facePointers.set(id, faceMask(event, facePointers.get(id)));
   });
+  function checkDirectionLayout() {
+    if (directionPointers.size && moved(dpad, directionBounds)) {
+      directionPointers.clear();
+      resetStick();
+    }
+  }
   function moveStick(event) {
-    const { id, x, y, rect } = stick;
+    const { id, x, y, baseX, baseY } = stick;
+    const rect = directionBounds;
+    if (!stick.engaged) {
+      if (!contains(rect, event.clientX, event.clientY)) return;
+      stick.engaged = true;
+    }
     const dx = event.clientX - x;
     const dy = event.clientY - y;
-    const mask = joystickMask(dx, dy, pointers.get(id));
-    pointers.set(id, mask);
+    const mask = joystickMask(dx, dy, directionPointers.get(id));
+    directionPointers.set(id, mask);
     dpad.toggleAttribute('data-active', Boolean(mask));
 
     // Limit only the artwork. Keep the true origin even at a floating
     // edge, and keep the knob center inside the pad on long drags.
     const scale = 40 / Math.max(40, Math.hypot(dx, dy));
-    const left = Math.max(rect.left - x, Math.min(rect.right - x, dx * scale));
-    const top = Math.max(rect.top - y, Math.min(rect.bottom - y, dy * scale));
+    const left = Math.max(rect.left - baseX, Math.min(rect.right - baseX, dx * scale));
+    const top = Math.max(rect.top - baseY, Math.min(rect.bottom - baseY, dy * scale));
     knob.style.transform = `translate(${left}px, ${top}px)`;
   }
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     panel.addEventListener(type, event => release(event.pointerId));
   }
-  dpad.addEventListener('pointerdown', event => {
-    if (dpad.dataset.input === 'dpad') return start(dpad, event, direction(event));
-    if (stick || !start(dpad, event, 0)) return;
-    const rect = dpad.getBoundingClientRect();
+  function startDirection(event) {
+    if (!touchEnabled || !enabled()) return;
+    checkDirectionLayout();
+    if (stick || !capture(dpad, event, directionLanding)) return;
+    if (!directionPointers.size) directionBounds = dpad.getBoundingClientRect();
+    const digital = dpad.dataset.input === 'dpad';
+    directionPointers.set(event.pointerId, digital ? direction(event) : 0);
+    gesture();
+    if (digital) return;
+    const rect = directionBounds;
     const floating = dpad.dataset.input === 'floating';
     const x = floating ? event.clientX : rect.left + rect.width / 2;
     const y = floating ? event.clientY : rect.top + rect.height / 2;
-    stick = { id: event.pointerId, x, y, rect };
-    base.style.left = `${x - rect.left}px`;
-    base.style.top = `${y - rect.top}px`;
+    const baseX = Math.max(rect.left, Math.min(rect.right, x));
+    const baseY = Math.max(rect.top, Math.min(rect.bottom, y));
+    stick = { id: event.pointerId, x, y, baseX, baseY, engaged: floating };
+    base.style.left = `${baseX - rect.left}px`;
+    base.style.top = `${baseY - rect.top}px`;
     dpad.setAttribute('data-held', '');
     moveStick(event);
-  });
+  }
   dpad.addEventListener('pointermove', event => {
+    checkDirectionLayout();
     if (stick?.id === event.pointerId) moveStick(event);
-    else if (dpad.dataset.input === 'dpad' && pointers.has(event.pointerId)) {
-      pointers.set(event.pointerId, direction(event));
+    else if (directionPointers.has(event.pointerId)) {
+      directionPointers.set(event.pointerId, direction(event));
     }
   });
   for (const button of buttons) {
     const mask = Number(button.dataset.pad);
     button.disabled = true;
     if (!dpad.contains(button) && !face.contains(button)) {
-      button.addEventListener('pointerdown', event => start(button, event, mask));
+      button.addEventListener('pointerdown', event => {
+        if (!touchEnabled || !enabled() || !capture(button, event)) return;
+        systemPointers.set(event.pointerId, mask);
+        gesture();
+      });
     }
     button.addEventListener('keydown', event => {
       if (enabled() && (event.code === 'Space' || event.code === 'Enter')) {
@@ -405,9 +443,6 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
       if (dpad.dataset.input === input) return;
       clear();
       dpad.dataset.input = input;
-      // With the D-pad buttons hidden, give Chromium a click target here
-      // so it won't redirect wide edge touches to a nearby button before pointerdown.
-      dpad.onclick = input === 'dpad' ? null : event => event.preventDefault();
       dpad.ariaLabel = input === 'dpad' ? 'Directional pad' : input === 'fixed' ? 'Fixed joystick' : 'Floating joystick';
     },
     setEnabled(value, canRewind, rewinding) {
@@ -422,11 +457,12 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     },
     sample() {
       // Safe insets can move either group without a resize or pointer move.
-      if (stick && moved(dpad, stick.rect)) release(stick.id);
+      checkDirectionLayout();
       checkFaceLayout();
       let local = 0;
       for (const key of keyboard) local |= keys.get(key);
-      for (const mask of pointers.values()) local |= mask;
+      for (const mask of systemPointers.values()) local |= mask;
+      for (const mask of directionPointers.values()) local |= mask;
       for (const mask of facePointers.values()) local |= mask;
       for (const mask of keyboardButtons) local |= mask;
       const [firstPad, secondPad] = Array.from(connectedPads()).filter(standard);
