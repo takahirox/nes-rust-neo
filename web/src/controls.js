@@ -77,11 +77,18 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     }
   }, true);
 
-  // A range can change on touchstart itself, even before the finger lifts.
+  // Pointer capture doesn't change which element supplies touch-action.
+  // Block scrolling on redirected landing starts before it cancels the drag.
+  // A redirected touch can also change the volume range on touchstart itself.
   const volume = player.querySelector('#volume');
-  volume.addEventListener('touchstart', event => {
-    const { clientX, clientY } = event.changedTouches[0];
-    if (document.elementFromPoint(clientX, clientY) !== volume) event.preventDefault();
+  player.addEventListener('touchstart', event => {
+    for (const { clientX, clientY, target } of event.changedTouches) {
+      const hit = document.elementFromPoint(clientX, clientY);
+      const landing = hit?.closest('.pad-landing');
+      if ((landing && !landing.contains(target)) || (target === volume && hit !== volume)) {
+        event.preventDefault();
+      }
+    }
   }, { passive: false });
   // Native controls can also activate on the synthesized mousedown, before click.
   player.addEventListener('mousedown', event => {

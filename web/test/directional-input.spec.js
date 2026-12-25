@@ -747,17 +747,49 @@ test('wide neutral starts in both system gaps stay independent across phone layo
   }
 });
 
-test('contacts starting on other controls, video or outside both margins cannot slide in', async ({ page }) => {
-  const touch = await startGame(page);
-  await expect(page.locator('#hold-rewind')).toBeEnabled();
-  const a = await center(page.locator('[data-pad="1"]'));
-  const pad = await center(page.locator('#dpad'));
-  const left = { ...pad, x: pad.x - 44 };
-  const start = await center(page.locator('[data-pad="8"]'));
-  for (const [selector, mask] of [
-    ['[data-pad="4"]', 0x20], ['[data-pad="8"]', 0x10], ['#hold-speed', 0],
-    ['#save-state', 0], ['#more-controls', 0], ['#volume', 0], ['canvas', 0], [null, 0],
-  ]) {
+for (const [width, height, redirected, owner, x, y, mask] of [
+  [320, 568, '#speed-multiplier', '.action-buttons', 280, 422, 0x80],
+  [844, 390, 'canvas', '#dpad', 210, 143, 1],
+]) {
+  test(`wide landing start redirected to ${redirected} stays captured until lift`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const touch = await startGame(page);
+    const target = await center(page.locator(owner === '#dpad' ? '#dpad' : '[data-pad="1"]'));
+    if (owner === '#dpad') target.x += 48;
+    await page.evaluate(selector => {
+      document.addEventListener('pointerdown', event => {
+        if (event.target.matches(selector)) window.redirectedPointer = event.pointerId;
+      }, { capture: true, once: true });
+    }, redirected);
+    const captured = () => page.locator(owner).evaluate(element =>
+      element.hasPointerCapture(window.redirectedPointer));
+    const radius = { radiusX: 20, radiusY: 20 };
+    await touch('touchStart', { x, y, id: 1, ...radius });
+    await nextFrame(page);
+    await expectPad(page, 0);
+    expect(await captured()).toBe(true);
+    await touch('touchMove', { ...target, ...radius });
+    await nextFrame(page);
+    expect(await captured()).toBe(true);
+    await expectPad(page, mask);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+    expect(await captured()).toBe(false);
+  });
+}
+
+// Give each drag a fresh viewport. A fling from a scrollable origin can
+// keep moving the controls after touchEnd, even across a scrollTo(0, 0).
+for (const [selector, mask] of [
+  ['[data-pad="4"]', 0x20], ['[data-pad="8"]', 0x10], ['#hold-speed', 0],
+  ['#save-state', 0], ['#more-controls', 0], ['#volume', 0], ['canvas', 0], [null, 0],
+]) {
+  test(`contacts starting on ${selector ?? 'blank space beside Start'} cannot slide in`, async ({ page }) => {
+    const touch = await startGame(page);
+    const a = await center(page.locator('[data-pad="1"]'));
+    const pad = await center(page.locator('#dpad'));
+    const left = { ...pad, x: pad.x - 44 };
+    const start = await center(page.locator('[data-pad="8"]'));
     // The blank space beside Start is beyond the bottom of the face landing area.
     const point = selector ? await center(page.locator(selector)) : { ...start, x: start.x + 72 };
     await touch('touchStart', point);
@@ -771,10 +803,17 @@ test('contacts starting on other controls, video or outside both margins cannot 
     await touch('touchEnd');
     await expectPad(page, 0);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
-    await page.evaluate(() => scrollTo(0, 0));
-  }
+  });
+}
+
+test('contacts starting on Rewind cannot slide in', async ({ page }) => {
+  const touch = await startGame(page);
   // Rewind suspends forward cartridge sampling while held.
   const rewind = page.locator('#hold-rewind');
+  await expect(rewind).toBeEnabled();
+  const a = await center(page.locator('[data-pad="1"]'));
+  const pad = await center(page.locator('#dpad'));
+  const left = { ...pad, x: pad.x - 44 };
   await touch('touchStart', await center(rewind));
   await expect(rewind).toHaveAttribute('data-active', '');
   await touch('touchMove', a);
