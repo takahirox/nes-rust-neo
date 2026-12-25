@@ -3,6 +3,7 @@ import { biosSize, DiskSave, forgetBios, readBios, writeBios } from './disk-stor
 import { frameMs, RewindHistory, rewindSpeed } from './rewind.js';
 import { Sound } from './audio.js';
 import { setupFullscreen } from './fullscreen.js';
+import { createWakeLock } from './wake-lock.js';
 import { controls } from './controls.js';
 import { createSaveControls } from './saves.js';
 import {
@@ -38,9 +39,12 @@ const directionSelect = get('directional-input');
 const slideInput = get('slide-input');
 const adjacentCombinations = get('adjacent-combinations');
 const directions = new Set(Array.from(directionSelect.options, option => option.value));
+const keepAwake = get('keep-awake');
+const updateWakeLock = createWakeLock(get('wake-lock-status'));
 const prefs = {
   scale: '3', display: 'crt', volume: 100, muted: false, speed: Number(speedSelect.value),
   directionalInput: directionSelect.value, slideInput: true, adjacentCombinations: true,
+  keepAwake: true,
 };
 const sound = new Sound();
 const saves = new BatterySaves();
@@ -59,6 +63,7 @@ let biosRemembered = false;
 let running = false;
 let busy = false;
 let restoringState = false;
+let pageHidden = false;
 let rewind = new RewindHistory();
 let speedHeld = false;
 let playbackSpeed = 1;
@@ -128,6 +133,16 @@ function enabled() {
   return Boolean(active && running && !busy && !document.hidden);
 }
 
+function syncWakeLock(retry = false) {
+  const preview = active && rewind.active && !busy && !document.hidden;
+  updateWakeLock(prefs.keepAwake && !pageHidden && !restoringState && (enabled() || Boolean(preview)), retry);
+}
+
+function gameplayGesture() {
+  unlockAudio();
+  syncWakeLock(true);
+}
+
 function resetPacing() {
   previous = undefined;
   budget = 0;
@@ -145,7 +160,7 @@ function updateSpeed(held = speedHeld) {
   speedButton.toggleAttribute('data-active', modified);
 }
 
-const pads = controls(document.querySelector('.touch'), canvas, enabled, unlockAudio, speedSelect, {
+const pads = controls(document.querySelector('.touch'), canvas, enabled, gameplayGesture, speedSelect, {
   speed: { button: speedButton, code: 'KeyF', shoulder: 5, change: updateSpeed },
   rewind: { button: rewindButton, code: 'KeyR', shoulder: 4, change: holdRewind },
 });
@@ -185,6 +200,7 @@ function syncUI() {
   for (const button of library.querySelectorAll('button')) button.disabled = locked;
   pads.setEnabled(enabled(), rewind.available && !busy && !document.hidden && !restoringState, rewind.active);
   rewindButton.toggleAttribute('data-active', rewind.active && !restoringState);
+  syncWakeLock();
   saveControls.sync();
 }
 
@@ -301,6 +317,8 @@ new ResizeObserver(([entry]) => updateScanlines(entry.contentRect.height)).obser
 window.addEventListener('resize', () => updateScanlines(picture.getBoundingClientRect().height));
 
 function applyPreferences() {
+  keepAwake.checked = prefs.keepAwake;
+  syncWakeLock();
   directionSelect.value = prefs.directionalInput;
   pads.setDirectionalInput(prefs.directionalInput);
   slideInput.checked = prefs.slideInput;
@@ -329,6 +347,7 @@ try {
     if (['pixel', 'crt'].includes(stored.display)) prefs.display = stored.display;
     if (Number.isFinite(stored.volume) && stored.volume > 0) prefs.volume = Math.min(100, stored.volume);
     prefs.muted = stored.muted === true || stored.volume === 0;
+    prefs.keepAwake = stored.keepAwake !== false;
     if (speedOptions.has(stored.speed)) prefs.speed = stored.speed;
     if (directions.has(stored.directionalInput)) prefs.directionalInput = stored.directionalInput;
     if (typeof stored.slideInput === 'boolean') prefs.slideInput = stored.slideInput;
@@ -1030,6 +1049,7 @@ get('volume').oninput = event => {
 };
 get('scale').onchange = event => { prefs.scale = event.target.value; storePreferences(); };
 get('display').onchange = event => { prefs.display = event.target.value; storePreferences(); };
+keepAwake.onchange = () => { prefs.keepAwake = keepAwake.checked; storePreferences(); };
 directionSelect.onchange = () => {
   if (directions.has(directionSelect.value)) {
     prefs.directionalInput = directionSelect.value;
@@ -1066,11 +1086,17 @@ window.addEventListener('beforeunload', event => {
   }
 });
 window.addEventListener('pagehide', () => {
+  pageHidden = true;
+  syncWakeLock(true);
   clearTransient();
   if (!restoringState) {
     flushSave();
     checkpoint();
   }
+});
+window.addEventListener('pageshow', () => {
+  pageHidden = false;
+  syncWakeLock();
 });
 
 function animate(now) {

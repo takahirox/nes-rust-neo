@@ -197,7 +197,7 @@ test('one picker validates media and manages a local BIOS without disrupting the
   page.on('request', request => urls.push([request.method(), request.url(), request.postData()]));
   await ready(page);
   const assets = ['', 'index.html', 'style.css', 'main.js', 'controls.js', 'fullscreen.js', 'storage.js', 'disk-storage.js', 'save-storage.js', 'saves.js',
-    'rewind.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm'].map(path => new URL(path, page.url()).href);
+    'rewind.js', 'wake-lock.js', 'audio.js', 'wasm.js', 'nes_wasm.wasm'].map(path => new URL(path, page.url()).href);
   await expect(drive(page)).toBeHidden();
   const legacyBytes = await readFile(fixture(nes));
   const legacyId = createHash('sha256').update(legacyBytes).digest('hex');

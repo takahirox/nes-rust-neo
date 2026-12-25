@@ -467,7 +467,7 @@ test.describe('mobile player', () => {
       }
       await checkGestures(page, ['#menu-options', ...actions, '#choose-state', '#state-target', '#save-data', '#mute'], true);
       if (fullscreen) await checkGestures(page, ['#menu-options #state-controls', '#load-state'], true);
-      await checkGestures(page, ['#menu-title', '#status', '#control-settings label:first-child', '#menu-volume',
+      await checkGestures(page, ['#menu-title', '#status', '.direction-setting', '.wake-setting', '#menu-volume',
         '#volume', '#menu-speed', '#speed-multiplier', '#toggle-pads'], false);
       await page.locator('#menu-title').dblclick({ position: { x: 8, y: 8 } });
       expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Player');
@@ -580,7 +580,7 @@ test.describe('mobile player', () => {
       const menu = page.locator('#player-menu');
       await page.locator('#more-controls').tap();
       await expect(menu).toBeVisible();
-      await checkGestures(page, ['#menu-title', '#control-settings label:first-child', '#slide-input', '#disk-side', '#status'], false);
+      await checkGestures(page, ['#menu-title', '.direction-setting', '.wake-setting', '#slide-input', '#disk-side', '#status'], false);
       await checkGestures(page, ['#disk-side-label', '#disk-toggle'], true);
       // With combinations off Chromium must not redirect the gap to A or B.
       await page.locator('#adjacent-combinations').uncheck();

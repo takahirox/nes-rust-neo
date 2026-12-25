@@ -37,7 +37,16 @@ Build `web/dist`, install Chromium and run `npm --prefix web test`. Tests use is
 
 The browser lifecycle tests check empty startup, the cartridge popover and local file picker, malformed and unsupported headers, cancellation, switching, pause, restart, keyboard/gamepad/touch input, Help, scaling, Pixel/CRT, fullscreen, mute and volume. They inject gamepad state and a visibility event in Chromium and drive touch via DevTools. The coarse-pointer test starts at 844×390 and verifies that the D-pad sits beside the video in the viewport before fullscreen. It presses and releases a diagonal and checks the resulting emulated pixel in both landscape and 390×844 portrait fullscreen. Cancellation dispatches the browser’s file input event because the native OS dialog is outside Playwright’s scope. The audio checks use real Web Audio, including the post-gain signal and AudioContext state during suspension and resume.
 
-The persistence tests check reload, cartridge-specific saves, reset, row removal and recovery from local database and save write failures. A failed save restore during switching keeps the previous cartridge paused. Retrying inserts the candidate with its stored RAM. A two-tab test queues competing writes behind a Web Lock, then verifies that the stale tab reports a conflict and the winning save survives reload. The privacy test starts with an empty profile and records requests through several cartridge imports. The expected trace is eight same-origin GETs for HTML, CSS, five JavaScript modules and Wasm, with empty request bodies and zero requests after the app starts.
+The persistence tests check reload, cartridge-specific saves, reset, row removal and recovery from local database and save write failures. A failed save restore during switching keeps the previous cartridge paused. Retrying inserts the candidate with its stored RAM. A two-tab test queues competing writes behind a Web Lock, then verifies that the stale tab reports a conflict and the winning save survives reload. The privacy test starts with an empty profile and records requests through several cartridge imports. The expected trace is same-origin GETs for HTML, CSS, JavaScript modules and Wasm, with empty request bodies and zero requests after the app starts.
+
+### Screen wake lock on phones
+
+`npm --prefix web test -- wake-lock.spec.js` exercises the production player with simulated [Screen Wake Lock](https://developer.mozilla.org/en-US/docs/Web/API/Screen_Wake_Lock_API) requests and release events. Chromium automation cannot verify the physical display timeout. No Android or iOS phone was available for this check.
+
+1. On a supported phone, choose a short display timeout. Test the HTTPS player in a browser and as an installed app. For iPhone and iPad Home Screen apps use [18.4 or later](https://developer.apple.com/documentation/safari-release-notes/safari-18_4-release-notes).
+2. Open a game, mute it and check **More → Keep screen awake while playing**. With **Active** shown, leave the game untouched past the timeout. Expect the screen to stay on. Repeat in portrait, landscape and fullscreen where available.
+3. Try Pause, backgrounding and switching the option off separately. Allow a full timeout for each. The display should be free to sleep. Check that returning to a paused game keeps it paused, that resuming visible playback with the option on requests a lock again, and that OFF survives relaunch.
+4. Record the device, OS, browser, installation mode and any power-saving restrictions. Restore the original timeout.
 
 ## Artifact checks
 
