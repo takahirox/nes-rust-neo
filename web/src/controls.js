@@ -51,9 +51,19 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   // different controls. Hit-test before layout or focus can change.
   let touchStart;
   player.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch' || !event.isPrimary) return;
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
+    let hit = event.target;
+    if (event.pointerType === 'touch') {
+      hit = document.elementFromPoint(event.clientX, event.clientY);
+      if (event.isPrimary) {
+        touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
+      }
+    }
+    // A wide contact in the strip can be delivered to Speed or Start.
+    // Claim it before the neighboring control handles pointerdown.
+    if (face.contains(hit)) {
+      if (!face.contains(event.target)) event.stopPropagation();
+      startFace(event);
+    }
   }, true);
   player.addEventListener('click', event => {
     if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
@@ -296,13 +306,13 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   }
   // Give Chromium a target for neutral starts between the buttons too.
   face.addEventListener('click', event => event.preventDefault());
-  face.addEventListener('pointerdown', event => {
+  function startFace(event) {
     if (!touchEnabled || !enabled() || !capture(face, event)) return;
     checkFaceLayout();
     if (!facePointers.size) faceBounds = face.getBoundingClientRect();
     facePointers.set(event.pointerId, faceMask(event));
     gesture();
-  });
+  }
   face.addEventListener('pointermove', event => {
     const id = event.pointerId;
     if (!slideInput) return;
