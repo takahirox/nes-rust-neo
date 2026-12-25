@@ -484,16 +484,28 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 .game-presentation[data-mobile] .fullscreen-controls { display: none; }
 .game-presentation[data-mobile] .touch { display: contents; }
 [data-mobile] :is(.left-controls, .right-controls) {
+  --system-gap: 24px;
   display: grid;
   grid-template-rows: minmax(0, 1fr) 132px auto;
   justify-items: center;
   min-width: 0;
   padding-bottom: 4px;
+  overflow: clip;
 }
 [data-mobile] .right-controls { grid-template-rows: minmax(0, 1fr) 68px auto; }
 [data-landscape] .left-controls { grid-area: 1 / 1; }
 [data-landscape] .right-controls { grid-area: 1 / 3; }
-.touch [data-pad], .dpad, .action-buttons { touch-action: none; }
+/* Borrow up to one touch target on each side and above, plus the
+   existing gap below. Keep the grid tracks and the inner hit boxes fixed. */
+.pad-landing {
+  display: grid;
+  justify-items: center;
+  width: min(100%, 220px);
+  margin-block: -44px calc(-1 * var(--system-gap));
+  padding-block: 44px var(--system-gap);
+  -webkit-tap-highlight-color: transparent;
+}
+.touch [data-pad], .pad-landing { touch-action: none; }
 .touch [data-pad] { min-width: 44px; min-height: 44px; padding: 0; font-weight: 650; }
 .dpad {
   display: grid;
@@ -576,7 +588,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 .touch .system {
   min-width: 84px;
   font-size: 12px;
-  margin-top: 24px;
+  margin-top: var(--system-gap);
   border-radius: 24px;
   border-color: #89969d;
   background: #313d45;
@@ -600,7 +612,12 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
   margin-bottom: 6px;
   min-height: 0;
   container-type: inline-size;
+  /* Keep entire tool rows (including their internal gaps) above the
+     pads, leaving unused space below the last row available for slides. */
+  z-index: 1;
+  pointer-events: none;
 }
+[data-mobile] .side-tools > * { pointer-events: auto; }
 [data-mobile] .side-tools > *,
 [data-mobile] .side-tools #state-controls,
 [data-mobile] .side-tools .sound {
@@ -659,20 +676,22 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 [data-mobile] :focus-visible { outline-offset: -3px; }
 @container (292px <= height < 304px) {
   /* Recover up to 12px to fit a second row of save controls. */
-  [data-landscape] .system { margin-top: calc(100cqh - 280px); }
+  [data-landscape] :is(.left-controls, .right-controls) { --system-gap: calc(100cqh - 280px); }
 }
 @container (height < 254px) {
   /* A 44px quick-save row needs 254px with the full gap and bottom padding. */
-  [data-landscape] .system { margin-top: clamp(12px, 100cqh - 228px, 24px); }
-  [data-landscape] :is(.left-controls, .right-controls) { padding-bottom: 2px; }
+  [data-landscape] :is(.left-controls, .right-controls) {
+    --system-gap: clamp(12px, 100cqh - 228px, 24px);
+    padding-bottom: 2px;
+  }
 }
 @container (height < 240px) {
   /* Four 44px rows must fit even in a 180px safe rectangle. */
   [data-landscape] :is(.left-controls, .right-controls) {
     --tight: clamp(0px, (100cqh - 176px) / 6, 6px);
+    --system-gap: calc(3 * var(--tight));
     padding-bottom: var(--tight);
   }
-  [data-landscape] .system { margin-top: calc(3 * var(--tight)); }
   [data-landscape] .side-tools { margin-bottom: var(--tight); gap: var(--tight); }
   [data-landscape] .right-controls { grid-template-rows: minmax(0, 1fr) 44px auto; }
   [data-landscape] .action-buttons { width: min(100%, 116px); }
@@ -682,7 +701,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 
 .game-presentation[data-pads-hidden] { --side: 44px; }
 [data-pads-hidden] :is(.left-controls, .right-controls) { grid-template-rows: minmax(0, 1fr); padding: 0; }
-[data-pads-hidden] :is(.dpad, .action-buttons, .system) { display: none; }
+[data-pads-hidden] :is(.pad-landing, .system) { display: none; }
 [data-pads-hidden] .side-tools { margin-bottom: 0; }
 
 [data-mobile] > #status:not(:empty) {
