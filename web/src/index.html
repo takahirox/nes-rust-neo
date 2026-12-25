@@ -29,8 +29,8 @@
                 <dt>Hold <kbd>R</kbd></dt><dd>Rewind</dd>
                 <dt>Hold <kbd>F</kbd></dt><dd>Change speed</dd>
               </dl>
-              <p>Slide from the center of the fixed joystick to move. In More, you can choose the D-pad or a floating joystick that starts where you touch. Standard gamepads work.</p>
-              <p>Slide off A or B and back to press again. Touch the A+B strip to hold both. In More, turn off Slide input to hold your first choice until lift, or turn off Adjacent button combinations to leave the gap empty. More also has disk controls, messages and settings.</p>
+              <p>Touch the fixed joystick or slide into it from nearby to move. In More, you can choose the D-pad or a floating joystick that starts where you touch. Standard gamepads work.</p>
+              <p>Slide onto A or B from nearby, then off and back to press again. Touch the A+B strip to hold both. In More, turn off Slide input to hold your first choice until lift, or turn off Adjacent button combinations to leave the gap empty. More also has disk controls, messages and settings.</p>
               <p>Hold the rewind button, R, or the first gamepad’s left shoulder (LB/L) to watch recent play in reverse, even in fullscreen. Release to keep the displayed point and its in-game progress. Sound plays backward during rewind. A paused game stays paused on release.</p>
               <p>Choose a speed multiplier, then hold the speed button, F, or the first gamepad’s right shoulder (RB/R). Sound changes speed and pitch with the game, including in fullscreen. Mute and volume apply at all speeds and during rewind.</p>
               <p>Use Save state to choose a snapshot, then Save or Load. Save data manages separate in-game progress for cartridges with a battery and FDS games. These controls are also available in fullscreen. Export backups before clearing browser data.</p>
@@ -87,12 +87,14 @@
                 <div id="playback" class="tool-row"></div>
                 <div id="targets" class="tool-row"></div>
               </div>
-              <div id="dpad" class="dpad" role="group" aria-label="Fixed joystick">
-                <button type="button" data-pad="16" aria-label="Up">▲</button>
-                <button type="button" data-pad="64" aria-label="Left">◀</button>
-                <button type="button" data-pad="128" aria-label="Right">▶</button>
-                <button type="button" data-pad="32" aria-label="Down">▼</button>
-                <div class="stick-base" aria-hidden="true"><span class="stick-knob"></span></div>
+              <div class="pad-landing">
+                <div id="dpad" class="dpad" role="group" aria-label="Fixed joystick">
+                  <button type="button" data-pad="16" aria-label="Up">▲</button>
+                  <button type="button" data-pad="64" aria-label="Left">◀</button>
+                  <button type="button" data-pad="128" aria-label="Right">▶</button>
+                  <button type="button" data-pad="32" aria-label="Down">▼</button>
+                  <div class="stick-base" aria-hidden="true"><span class="stick-knob"></span></div>
+                </div>
               </div>
               <button class="system" type="button" data-pad="4">Select</button>
             </div>
@@ -104,10 +106,12 @@
                   </button>
                 </div>
               </div>
-              <div class="action-buttons" role="group" aria-label="Face buttons">
-                <button type="button" data-pad="2">B</button>
-                <span class="face-pair">A+B</span>
-                <button type="button" data-pad="1">A</button>
+              <div class="pad-landing">
+                <div class="action-buttons" role="group" aria-label="Face buttons">
+                  <button type="button" data-pad="2">B</button>
+                  <span class="face-pair">A+B</span>
+                  <button type="button" data-pad="1">A</button>
+                </div>
               </div>
               <button class="system" type="button" data-pad="8">Start</button>
             </div>

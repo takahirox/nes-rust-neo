@@ -617,3 +617,210 @@ test('pair, overlapping A, joystick, speed and keyboard release independently', 
   await expectPad(page, 0);
   await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
 });
+
+test('outer face margin allows repeated slides and respects both switches', async ({ page }) => {
+  const touch = await startGame(page);
+  const face = page.locator('.action-buttons');
+  const { x, y, height } = await face.boundingBox();
+  const blank = { x: x - 20, y: y + height / 2, id: 1 };
+  const a = await center(page.locator('[data-pad="1"]'));
+  const b = await center(page.locator('[data-pad="2"]'));
+  const pair = await center(page.locator('.face-pair'));
+  const direction = await center(page.locator('#dpad'));
+  const speed = await center(page.locator('#hold-speed'));
+  for (const [slide, combinations] of [[true, true], [true, false], [false, true]]) {
+    await page.locator('#slide-input').setChecked(slide);
+    await page.locator('#adjacent-combinations').setChecked(combinations);
+    await page.evaluate(() => scrollTo(0, 0));
+    await touch('touchStart', blank);
+    await nextFrame(page);
+    await expectPad(page, 0);
+    for (const [point, mask] of [
+      [b, 0x40], [blank, 0], [b, 0x40], [pair, combinations ? 0xc0 : 0],
+      [a, 0x80], [speed, 0], [direction, 0], [a, 0x80],
+    ]) {
+      await touch('touchMove', point);
+      await nextFrame(page);
+      await expectPad(page, slide ? mask : 0);
+      await expect(page.locator('#dpad[data-held], #hold-speed[data-active]')).toHaveCount(0);
+    }
+    await touch('touchCancel');
+    await expectPad(page, 0);
+  }
+});
+
+for (const input of ['dpad', 'fixed', 'floating']) {
+  test(`${input} accepts neutral starts outside the pad with Slide input off`, async ({ page }) => {
+    const touch = await startGame(page);
+    await page.locator('#slide-input').uncheck();
+    await selectInput(page, input);
+    const pad = page.locator('#dpad');
+    const middle = await center(pad);
+    const { x, width } = await pad.boundingBox();
+    const blank = { ...middle, x: x + width + 20 };
+    const offset = (dx, dy) => ({ x: middle.x + dx, y: middle.y + dy, id: 1 });
+    const extra = { ...offset(-45, 0), id: 2 };
+    const other = input === 'dpad' ? [] : [extra];
+    await touch('touchStart', blank, ...other);
+    await nextFrame(page);
+    await expectPad(page, 0);
+    if (input === 'floating') {
+      const base = await center(page.locator('.stick-base'));
+      expect(base.x).toBeLessThanOrEqual(x + width);
+      // The clipped indicator is already 20px from the thumb. Measure
+      // every sector and the dead zone relative to the actual contact.
+      for (const [dx, dy, mask] of [
+        [0, -32, 8], [32, -32, 9], [32, 0, 1], [32, 32, 5], [0, 32, 4],
+        [-32, 32, 6], [-32, 0, 2], [-32, -32, 10], [0, 0, 0],
+      ]) {
+        await touch('touchMove', { ...blank, x: blank.x + dx, y: blank.y + dy }, ...other);
+        await expectPad(page, mask);
+      }
+    } else {
+      for (const [point, mask] of [
+        [{ ...blank, y: blank.y - 40 }, 0], [offset(45, 0), 1], [offset(-45, -45), 10],
+        [blank, input === 'fixed' ? 1 : 0], [middle, 0], [offset(0, 45), 4],
+      ]) {
+        await touch('touchMove', point, ...other);
+        await nextFrame(page);
+        await expectPad(page, mask);
+      }
+    }
+    await touch('touchCancel');
+    await expectPad(page, 0);
+    await expect(pad).not.toHaveAttribute('data-held');
+    await touch('touchStart', extra);
+    await touch('touchMove', { ...offset(-45, -35), id: 2 });
+    await expectPad(page, input === 'floating' ? 8 : 10);
+    await touch('touchEnd');
+    await expectPad(page, 0);
+  });
+}
+
+test('wide neutral starts in both system gaps stay independent across phone layouts', async ({ page }) => {
+  const touch = await startGame(page);
+  await selectInput(page, 'dpad');
+  await page.evaluate(() => {
+    window.accidentalClicks = [];
+    document.querySelectorAll('.system, .side-tools button').forEach(button => {
+      button.addEventListener('click', () => window.accidentalClicks.push(button.id || button.textContent));
+    });
+  });
+  for (const [width, height] of [[320, 568], [640, 360]]) {
+    await page.setViewportSize({ width, height });
+    for (const fullscreen of [false, true]) {
+      if (fullscreen) {
+        await page.locator('#fullscreen').tap();
+        await expect(page.locator(':fullscreen #exit-fullscreen')).toBeVisible();
+      }
+      await page.evaluate(() => { window.accidentalClicks = []; });
+      const below = async (selector, id) => {
+        const box = await page.locator(selector).boundingBox();
+        return { x: box.x + box.width / 2, y: box.y + box.height + 18, radiusX: 18, radiusY: 18, id };
+      };
+      const left = await below('#dpad', 1);
+      const right = await below('.action-buttons', 2);
+      const up = await center(page.locator('[data-pad="16"]'));
+      const a = await center(page.locator('[data-pad="1"]'), 2);
+      for (const point of [left, right]) {
+        await touch('touchStart', point);
+        await nextFrame(page);
+        await expectPad(page, 0);
+        await touch('touchEnd');
+      }
+      await touch('touchStart', left, right);
+      await nextFrame(page);
+      await expectPad(page, 0);
+      await touch('touchMove', up, a);
+      await expectPad(page, 0x88);
+      await touch('touchMove', left, a);
+      await expectPad(page, 0x80);
+      await touch('touchMove', up, right);
+      await expectPad(page, 8);
+      await touch('touchEnd');
+      await expectPad(page, 0);
+      expect(await page.evaluate(() => window.accidentalClicks)).toEqual([]);
+      expect(await page.evaluate(() => scrollY)).toBe(0);
+    }
+    await page.locator('#exit-fullscreen').tap();
+    await expect(page.locator(':fullscreen')).toHaveCount(0);
+  }
+});
+
+test('contacts starting on other controls, video or outside both margins cannot slide in', async ({ page }) => {
+  const touch = await startGame(page);
+  await expect(page.locator('#hold-rewind')).toBeEnabled();
+  const a = await center(page.locator('[data-pad="1"]'));
+  const pad = await center(page.locator('#dpad'));
+  const left = { ...pad, x: pad.x - 44 };
+  const start = await center(page.locator('[data-pad="8"]'));
+  for (const [selector, mask] of [
+    ['[data-pad="4"]', 0x20], ['[data-pad="8"]', 0x10], ['#hold-speed', 0],
+    ['#save-state', 0], ['#more-controls', 0], ['#volume', 0], ['canvas', 0], [null, 0],
+  ]) {
+    // The blank space beside Start is beyond the bottom of the face landing area.
+    const point = selector ? await center(page.locator(selector)) : { ...start, x: start.x + 72 };
+    await touch('touchStart', point);
+    await expectPad(page, mask);
+    for (const target of [a, left]) {
+      await touch('touchMove', target);
+      await nextFrame(page);
+      await expectPad(page, mask);
+      await expect(page.locator('#dpad')).not.toHaveAttribute('data-held');
+    }
+    await touch('touchEnd');
+    await expectPad(page, 0);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await page.evaluate(() => scrollTo(0, 0));
+  }
+  // Rewind suspends forward cartridge sampling while held.
+  const rewind = page.locator('#hold-rewind');
+  await touch('touchStart', await center(rewind));
+  await expect(rewind).toHaveAttribute('data-active', '');
+  await touch('touchMove', a);
+  await touch('touchMove', left);
+  await expect(page.locator('#dpad[data-held], [data-pad][data-active]')).toHaveCount(0);
+  await touch('touchEnd');
+  await expect(rewind).not.toHaveAttribute('data-active');
+  await expectPad(page, 0);
+});
+
+test('offline full-window play accepts wide starts just below the utility rows', async ({ page, context }) => {
+  const touch = await startGame(page);
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  await context.setOffline(true);
+  const response = await page.reload();
+  expect(response.fromServiceWorker()).toBe(true);
+  await page.waitForFunction(() => window.machine?.debug_peek_ram(0) === 0xa5);
+  await page.evaluate(() => { document.getElementById('game-presentation').requestFullscreen = undefined; });
+  await page.locator('#fullscreen').tap();
+  await expect(page.locator('#status')).toContainText('Fullscreen is unavailable');
+  await page.evaluate(() => {
+    window.utilityClicks = [];
+    for (const button of document.querySelectorAll('.side-tools button')) {
+      button.addEventListener('click', () => window.utilityClicks.push(button.id));
+    }
+  });
+  for (const [group, tool, destination, mask] of [
+    ['#dpad', '#save-state', '#dpad', 1],
+    ['.action-buttons', '#hold-speed', '[data-pad="1"]', 0x80],
+  ]) {
+    const { y } = await page.locator(group).boundingBox();
+    const blank = { ...await center(page.locator(tool)), y: y - 5, radiusX: 20, radiusY: 20 };
+    const target = await center(page.locator(destination));
+    if (group === '#dpad') target.x += 42;
+    for (const drag of [false, true]) {
+      await touch('touchStart', blank);
+      await nextFrame(page);
+      await expectPad(page, 0);
+      await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active', '');
+      if (drag) {
+        await touch('touchMove', target);
+        await expectPad(page, mask);
+      }
+      await touch('touchEnd');
+      await expectPad(page, 0);
+    }
+  }
+  expect(await page.evaluate(() => window.utilityClicks)).toEqual([]);
+});
