@@ -43,24 +43,30 @@ async function selectInput(page, value) {
   await page.evaluate(() => scrollTo(0, 0));
 }
 
-test('one selector works on the page, in More and after offline reopening', async ({ page, context }) => {
+test('controls work on the page, in More and after offline reopening', async ({ page, context }) => {
   await page.goto('./');
   const pad = page.locator('#dpad');
-  await expect(page.locator('.toolbar #directional-input')).toHaveValue('dpad');
+  await expect(page.locator('.toolbar #directional-input')).toHaveValue('fixed');
+  await expect(page.locator('#slide-input')).toBeChecked();
+  await expect(page.locator('#adjacent-combinations')).toBeChecked();
+  await page.getByLabel('Slide input').uncheck();
+  await selectInput(page, 'dpad');
   await expect(pad.getByRole('button')).toHaveCount(4);
-  await selectInput(page, 'fixed');
-  await expect(pad).toHaveAccessibleName('Fixed joystick');
   await expect(pad).toHaveAttribute('aria-disabled', 'true');
   await page.reload();
-  await expect(page.locator('#directional-input')).toHaveValue('fixed');
+  await expect(page.locator('#directional-input')).toHaveValue('dpad');
   await page.setViewportSize({ width: 844, height: 390 });
   await page.locator('#more-controls').tap();
-  await expect(page.locator('#player-menu #directional-input')).toHaveValue('fixed');
+  await expect(page.locator('#player-menu #directional-input')).toHaveValue('dpad');
+  await expect(page.locator('#player-menu #slide-input')).not.toBeChecked();
+  await page.getByLabel('Adjacent button combinations').uncheck();
   await selectInput(page, 'floating');
   await page.locator('#close-menu').tap();
   await page.locator('#fullscreen').tap();
   await page.locator(':fullscreen #more-controls').tap();
   await expect(page.locator('#player-menu #directional-input')).toHaveValue('floating');
+  await expect(page.locator('#player-menu #adjacent-combinations')).not.toBeChecked();
+  await page.locator('#slide-input').check();
   await selectInput(page, 'fixed');
   await page.locator('#toggle-pads').tap();
   await expect(pad).toBeHidden();
@@ -70,6 +76,8 @@ test('one selector works on the page, in More and after offline reopening', asyn
   await page.locator('#exit-fullscreen').tap();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.toolbar #directional-input')).toHaveValue('fixed');
+  await expect(page.locator('.toolbar #slide-input')).toBeChecked();
+  await page.locator('#slide-input').uncheck();
   await selectInput(page, 'floating');
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.close();
@@ -79,14 +87,37 @@ test('one selector works on the page, in More and after offline reopening', asyn
   expect(response.fromServiceWorker()).toBe(true);
   await expect(reopened.locator('#directional-input')).toHaveValue('floating');
   await expect(reopened.locator('#dpad')).toHaveAccessibleName('Floating joystick');
+  await expect(reopened.locator('#slide-input')).not.toBeChecked();
+  await expect(reopened.locator('#adjacent-combinations')).not.toBeChecked();
+  await expect(reopened.locator('.face-pair')).toBeHidden();
+});
+
+test('upgrading old preferences fills only missing controls and keeps unrelated choices', async ({ page }) => {
+  await page.goto('./');
+  for (const directionalInput of [undefined, 'dpad', 'fixed', 'floating']) {
+    const legacy = { directionalInput, volume: 37, speed: 4, display: 'pixel' };
+    await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [preferencesKey, legacy]);
+    await page.reload();
+    await expect(page.locator('#dpad')).toHaveAttribute('data-input', directionalInput ?? 'fixed');
+    await expect(page.locator('#slide-input')).toBeChecked();
+    await expect(page.locator('#adjacent-combinations')).toBeChecked();
+    await page.locator('#slide-input').uncheck();
+    expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)), preferencesKey)).toMatchObject({
+      ...legacy, directionalInput: directionalInput ?? 'fixed', slideInput: false, adjacentCombinations: true,
+    });
+  }
 });
 
 test('invalid or inaccessible preferences default safely and failed writes keep the live choice', async ({ page }) => {
   await page.addInitScript(key => {
-    localStorage.setItem(key, JSON.stringify({ directionalInput: 'unknown', display: 'pixel' }));
+    localStorage.setItem(key, JSON.stringify({
+      directionalInput: 'unknown', display: 'pixel', slideInput: 'false', adjacentCombinations: 0,
+    }));
   }, preferencesKey);
   await page.goto('./');
-  await expect(page.locator('#directional-input')).toHaveValue('dpad');
+  await expect(page.locator('#directional-input')).toHaveValue('fixed');
+  await expect(page.locator('#slide-input')).toBeChecked();
+  await expect(page.locator('#adjacent-combinations')).toBeChecked();
   await expect(page.locator('#display')).toHaveValue('pixel');
   await page.addInitScript(() => {
     Object.defineProperty(window, 'localStorage', {
@@ -94,12 +125,14 @@ test('invalid or inaccessible preferences default safely and failed writes keep 
     });
   });
   await page.reload();
-  await expect(page.locator('#directional-input')).toHaveValue('dpad');
-  await selectInput(page, 'fixed');
+  await expect(page.locator('#directional-input')).toHaveValue('fixed');
   await expect(page.locator('.stick-knob')).toBeVisible();
+  await selectInput(page, 'dpad');
+  await page.locator('#adjacent-combinations').uncheck();
   await expect(page.locator('#warnings')).toContainText('Could not save preferences');
   await page.locator('#display').selectOption('pixel');
-  await expect(page.locator('#directional-input')).toHaveValue('fixed');
+  await expect(page.locator('#directional-input')).toHaveValue('dpad');
+  await expect(page.locator('.face-pair')).toBeHidden();
 });
 
 async function startGame(page) {
@@ -225,7 +258,7 @@ for (const input of ['fixed', 'floating']) {
     await expectPad(page, 0);
   });
 
-  test(`${input} ignores a stale drag after safe insets move the pad`, async ({ page }) => {
+  test(`${input} and A+B ignore stale drags after safe insets move the pads`, async ({ page }) => {
     await page.setViewportSize({ width: 844, height: 390 });
     const touch = await startGame(page);
     await page.locator('#more-controls').tap();
@@ -234,9 +267,10 @@ for (const input of ['fixed', 'floating']) {
     const client = await page.context().newCDPSession(page);
     const pad = page.locator('#dpad');
     const origin = await center(pad);
-    await touch('touchStart', origin);
-    await touch('touchMove', { ...origin, x: origin.x + 45 });
-    await expectPad(page, 1);
+    const pair = await center(page.locator('.face-pair'), 2);
+    await touch('touchStart', origin, pair);
+    await touch('touchMove', { ...origin, x: origin.x + 45 }, pair);
+    await expectPad(page, 0xc1);
 
     await client.send('Emulation.setSafeAreaInsetsOverride', {
       insets: { top: 0, left: 44, right: 0, bottom: 21 },
@@ -246,8 +280,8 @@ for (const input of ['fixed', 'floating']) {
     await expect(pad).not.toHaveAttribute('data-held');
     const moved = await center(pad);
     const left = { ...moved, x: moved.x - 45 };
-    await touch('touchMove', moved);
-    await touch('touchMove', left);
+    await touch('touchMove', moved, await center(page.locator('[data-pad="1"]'), 2));
+    await touch('touchMove', left, await center(page.locator('[data-pad="2"]'), 2));
     await nextFrame(page);
     await expectPad(page, 0);
     await touch('touchEnd');
@@ -331,6 +365,7 @@ test('transitions clear held directions and ignore stale moves through resume', 
   }, value);
 
   for (const transition of [
+    () => switchTo('dpad'),
     () => switchTo('fixed'),
     () => switchTo('floating'),
     () => page.evaluate(() => window.dispatchEvent(new Event('blur'))),
@@ -363,16 +398,178 @@ test('transitions clear held directions and ignore stale moves through resume', 
   ]) {
     const origin = await center(pad);
     const fast = await center(speed, 2);
-    await touch('touchStart', origin, fast);
-    await touch('touchMove', { ...origin, x: origin.x + 45 }, fast);
-    await expectPad(page, 1);
+    const pair = await center(page.locator('.face-pair'), 3);
+    await touch('touchStart', origin, fast, pair);
+    await touch('touchMove', { ...origin, x: origin.x + 45 }, fast, pair);
+    await expectPad(page, 0xc1);
     await expect(speed).toHaveAttribute('data-active', '');
     await transition();
     await expect(pad).not.toHaveAttribute('data-held');
-    await touch('touchMove', { ...origin, x: origin.x - 45 }, fast);
+    await touch('touchMove', { ...origin, x: origin.x - 45 }, fast, await center(page.locator('[data-pad="2"]'), 3));
     await expectPad(page, 0);
     await touch('touchEnd');
     await expect(speed).not.toHaveAttribute('data-active');
   }
   await expect(pad.getByRole('button')).toHaveCount(4);
+});
+
+test('neutral starts, rapid re-entry and single/pair transitions reach the cartridge', async ({ page }) => {
+  const touch = await startGame(page);
+  const a = await center(page.locator('[data-pad="1"]'));
+  const b = await center(page.locator('[data-pad="2"]'));
+  const pair = await center(page.locator('.face-pair'));
+  const neutral = { ...pair, y: pair.y - 28 };
+  const outside = await center(page.locator('[data-pad="8"]'));
+  await page.evaluate(() => {
+    window.changes = [];
+    function record() {
+      const mask = window.machine.debug_peek_ram(2);
+      if (mask !== window.changes.at(-1)) window.changes.push(mask);
+      requestAnimationFrame(record);
+    }
+    record();
+  });
+  await touch('touchStart', neutral);
+  await nextFrame(page);
+  await expectPad(page, 0);
+  for (const [point, mask] of [
+    [a, 0x80], [neutral, 0], [a, 0x80], [neutral, 0], [a, 0x80],
+    [pair, 0xc0], [b, 0x40], [pair, 0xc0], [outside, 0], [b, 0x40],
+  ]) {
+    await touch('touchMove', point);
+    await page.waitForFunction(value => window.changes.at(-1) === value, mask);
+  }
+  await nextFrame(page);
+  await nextFrame(page);
+  await expectPad(page, 0x40);
+  await touch('touchEnd');
+  await expectPad(page, 0);
+  expect(await page.evaluate(() => window.changes)).toEqual([
+    0, 0x80, 0, 0x80, 0, 0x80, 0xc0, 0x40, 0xc0, 0, 0x40, 0,
+  ]);
+});
+
+test('a held circle tolerates 2px of jitter and re-engages without a delay', async ({ page }) => {
+  await startGame(page);
+  const { x, y } = await center(page.locator('[data-pad="1"]'));
+  // Mouse capture avoids touch slop when testing individual CSS pixels.
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await expectPad(page, 0x80);
+  for (const [offset, mask] of [[27, 0x80], [29, 0], [27, 0], [25, 0x80]]) {
+    await page.mouse.move(x, y + offset);
+    await nextFrame(page);
+    await expectPad(page, mask);
+  }
+  await page.mouse.up();
+  await expectPad(page, 0);
+});
+
+for (const slide of [true, false]) {
+  for (const combinations of [true, false]) {
+    test(`live face settings with slide ${slide} and combinations ${combinations}`, async ({ page }) => {
+      const touch = await startGame(page);
+      const a = await center(page.locator('[data-pad="1"]'));
+      const b = await center(page.locator('[data-pad="2"]'));
+      const gap = await center(page.locator('.action-buttons'));
+      await page.locator('#more-controls').tap();
+      await page.locator('#slide-input').setChecked(slide);
+      await page.locator('#adjacent-combinations').setChecked(combinations);
+      await page.locator('#close-menu').tap();
+      await expect(page.locator('.face-pair')).toBeVisible({ visible: combinations });
+      expect(await center(page.locator('[data-pad="1"]'))).toEqual(a);
+      const pairMask = combinations ? 0xc0 : 0;
+      await touch('touchStart', b);
+      await expectPad(page, 0x40);
+      await touch('touchMove', gap);
+      await nextFrame(page);
+      await expectPad(page, slide ? pairMask : 0x40);
+      await touch('touchMove', a);
+      await nextFrame(page);
+      await expectPad(page, slide ? 0x80 : 0x40);
+      await touch('touchEnd');
+      await expectPad(page, 0);
+      await touch('touchStart', { ...gap, radiusX: 18, radiusY: 18 });
+      await nextFrame(page);
+      await expectPad(page, pairMask);
+      await touch('touchMove', a);
+      await nextFrame(page);
+      await expectPad(page, slide ? 0x80 : pairMask);
+      await touch('touchMove', await center(page.locator('#hold-speed')));
+      await nextFrame(page);
+      await expectPad(page, slide ? 0 : pairMask);
+      await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
+      await touch('touchEnd');
+      await expectPad(page, 0);
+    });
+  }
+}
+
+test('face capture isolates neighboring controls and never follows stale contacts', async ({ page }) => {
+  const touch = await startGame(page);
+  const face = page.locator('.action-buttons');
+  const pair = await center(page.locator('.face-pair'));
+  const a = await center(page.locator('[data-pad="1"]'));
+  await page.locator('#save-state').tap();
+  await expect(page.locator('#load-state')).toBeEnabled();
+  await page.evaluate(() => {
+    window.actions = [];
+    for (const type of ['click', 'input']) {
+      document.addEventListener(type, event => {
+        if (!event.target.closest('.action-buttons')) window.actions.push(event.target.id);
+      }, true);
+    }
+    document.addEventListener('pointerdown', event => { window.lastPointer = event.pointerId; });
+  });
+  for (const selector of ['#hold-speed', '#hold-rewind', '#more-controls', '#volume',
+    '#save-state', '#load-state', '#dpad', '[data-pad="4"]', '[data-pad="8"]']) {
+    await touch('touchStart', pair);
+    await expectPad(page, 0xc0);
+    expect(await face.evaluate(group => group.hasPointerCapture(window.lastPointer))).toBe(true);
+    await touch('touchMove', await center(page.locator(selector)));
+    await expectPad(page, 0);
+    await expect(page.locator('#speed-controls [data-active]')).toHaveCount(0);
+    await touch('touchEnd');
+  }
+  expect(await page.evaluate(() => window.actions)).toEqual([]);
+  await touch('touchStart', await center(page.locator('[data-pad="8"]')));
+  await touch('touchMove', pair);
+  await nextFrame(page);
+  await expectPad(page, 0x10);
+  await touch('touchEnd');
+  await expectPad(page, 0);
+  for (const interrupt of [
+    () => face.evaluate(group => group.releasePointerCapture(window.lastPointer)),
+    () => page.locator('#slide-input').evaluate(input => input.click()),
+    () => page.locator('#adjacent-combinations').evaluate(input => input.click()),
+  ]) {
+    await touch('touchStart', a);
+    await expectPad(page, 0x80);
+    await touch('touchMove', { ...a, y: a.y + 12 });
+    await interrupt();
+    await touch('touchMove', pair);
+    await expectPad(page, 0);
+    await touch('touchEnd');
+  }
+});
+
+test('pair, overlapping A, joystick, speed and keyboard release independently', async ({ page }) => {
+  const touch = await startGame(page);
+  const pair = await center(page.locator('.face-pair'));
+  const a = await center(page.locator('[data-pad="1"]'), 2);
+  const origin = await center(page.locator('#dpad'), 3);
+  const right = { ...origin, x: origin.x + 40 };
+  const speed = await center(page.locator('#hold-speed'), 4);
+  await touch('touchStart', pair, a, right, speed);
+  await expectPad(page, 0xc1);
+  await page.keyboard.down('Shift');
+  await expectPad(page, 0xe1);
+  await touch('touchMove', { ...pair, y: pair.y - 60 }, a, right, speed);
+  await expectPad(page, 0xa1);
+  await page.keyboard.up('Shift');
+  await expectPad(page, 0x81);
+  await expect(page.locator('#hold-speed')).toHaveAttribute('data-active', '');
+  await touch('touchCancel');
+  await expectPad(page, 0);
+  await expect(page.locator('#hold-speed')).not.toHaveAttribute('data-active');
 });

@@ -40,7 +40,11 @@ The on-screen controller supports simultaneous touch buttons and sliding diagona
 
 On phones, the picture sits above the controls in portrait and between them in landscape. The same controls work in the browser, installed app and fullscreen. Use your left thumb for movement and Select. Save, Load, the state picker and save profiles are on the left. The right side has A/B, Start, audio, fullscreen and the rewind and speed buttons. You can hold a direction and change speed at the same time.
 
-Choose **Directional input** below the touch player or in **More**, including in fullscreen. **D-pad** is the default. **Fixed joystick** measures movement from the center of the ring. With **Floating joystick**, touch anywhere inside the dashed area and slide from there. Both joysticks support eight directions. Return to the center or lift your thumb to stop. The browser remembers one choice for NES and FDS across games and save profiles.
+Change these controls below the touch player or in **More**, including in fullscreen. Changes take effect during play. The browser remembers them across NES and FDS games and save profiles.
+
+- **Directional input** defaults to **Fixed joystick**, which measures movement from the center of the ring. Choose **Floating joystick** to slide from anywhere inside the dashed area. Both support eight directions. Return to the center or lift to stop. You can also choose **D-pad** and slide across it for diagonals.
+- **Slide input** starts on. Start anywhere in the A/B group, then slide onto a button to press it. Slide off into empty space to release and back to press again. A stationary thumb holds the button. Turn Slide input off to keep the choice you made on contact until you lift.
+- **Adjacent button combinations** starts on. Touch the **A+B** strip between B and A to press both with one thumb. Sliding from the strip to a circle keeps just that button held. Turn combinations off to leave the strip empty. You can still press both buttons with two fingers.
 
 Tap **More** for FDS disk controls and any actions that do not fit. An amber **More!** indicates a message or save warning. With a physical controller, choose **More → Hide touch pads** to give the picture more room. Choose **More → Show touch pads** to bring them back. Outside fullscreen, scroll below the player to change games, adjust the display or read Help.
 

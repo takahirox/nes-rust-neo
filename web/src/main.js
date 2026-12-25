@@ -35,10 +35,12 @@ const speedButton = get('hold-speed');
 const speedSelect = get('speed-multiplier');
 const speedOptions = new Set(Array.from(speedSelect.options, option => Number(option.value)));
 const directionSelect = get('directional-input');
+const slideInput = get('slide-input');
+const adjacentCombinations = get('adjacent-combinations');
 const directions = new Set(Array.from(directionSelect.options, option => option.value));
 const prefs = {
   scale: '3', display: 'crt', volume: 100, muted: false, speed: Number(speedSelect.value),
-  directionalInput: directionSelect.value,
+  directionalInput: directionSelect.value, slideInput: true, adjacentCombinations: true,
 };
 const sound = new Sound();
 const saves = new BatterySaves();
@@ -301,6 +303,9 @@ window.addEventListener('resize', () => updateScanlines(picture.getBoundingClien
 function applyPreferences() {
   directionSelect.value = prefs.directionalInput;
   pads.setDirectionalInput(prefs.directionalInput);
+  slideInput.checked = prefs.slideInput;
+  adjacentCombinations.checked = prefs.adjacentCombinations;
+  pads.setFaceInput(prefs.slideInput, prefs.adjacentCombinations);
   screen.dataset.scale = get('scale').value = prefs.scale;
   screen.dataset.display = get('display').value = prefs.display;
   const volume = prefs.muted ? 0 : prefs.volume;
@@ -326,6 +331,8 @@ try {
     prefs.muted = stored.muted === true || stored.volume === 0;
     if (speedOptions.has(stored.speed)) prefs.speed = stored.speed;
     if (directions.has(stored.directionalInput)) prefs.directionalInput = stored.directionalInput;
+    if (typeof stored.slideInput === 'boolean') prefs.slideInput = stored.slideInput;
+    if (typeof stored.adjacentCombinations === 'boolean') prefs.adjacentCombinations = stored.adjacentCombinations;
   }
 } catch {
   warn('preferences', 'Could not read preferences from browser storage.');
@@ -1028,6 +1035,11 @@ directionSelect.onchange = () => {
     prefs.directionalInput = directionSelect.value;
     storePreferences();
   }
+};
+slideInput.onchange = adjacentCombinations.onchange = () => {
+  prefs.slideInput = slideInput.checked;
+  prefs.adjacentCombinations = adjacentCombinations.checked;
+  storePreferences();
 };
 speedSelect.onchange = () => {
   const speed = Number(speedSelect.value);
