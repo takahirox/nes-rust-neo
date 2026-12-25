@@ -610,6 +610,8 @@ test.describe('short landscape fullscreen save warning', () => {
     const id = await saveKey(multi);
     await injectDiskFailures(page);
     await ready(page);
+    // Include all four individual direction targets in the viewport check.
+    await page.locator('#directional-input').selectOption('dpad');
     await picker(page);
     await chooseFile(page, 'Open local game…', {
       name, mimeType: 'application/octet-stream', buffer: await readFile(fixture(multi)),
@@ -627,8 +629,8 @@ test.describe('short landscape fullscreen save warning', () => {
     const warning = fullscreen.locator('#fullscreen-save-message');
     await expect(warning).toHaveText(`Could not save disk changes for ${name}. Keep this tab open. Free up device storage and retry.`);
     const retry = button(fullscreen, 'Retry save storage');
-    const pads = fullscreen.locator('[data-pad]');
-    await expect(pads).toHaveCount(8);
+    const pads = fullscreen.locator('[data-pad], .face-pair');
+    await expect(pads).toHaveCount(9);
     await page.screenshot({ path: testInfo.outputPath('fds-short-landscape-fullscreen-save-warning.png') });
     const more = fullscreen.locator('#more-controls');
     await expect(more.locator('#attention')).toBeVisible();

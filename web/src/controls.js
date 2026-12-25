@@ -18,6 +18,16 @@ export function joystickMask(x, y, previous = 0) {
   return sectors[(Math.round(angle / 45) + 8) % 8];
 }
 
+function contains(rect, x, y) {
+  return x >= rect.left && x < rect.right && y >= rect.top && y < rect.bottom;
+}
+
+function moved(element, rect) {
+  const current = element.getBoundingClientRect();
+  return current.left !== rect.left || current.top !== rect.top ||
+    current.width !== rect.width || current.height !== rect.height;
+}
+
 export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, rewind }) {
   // Follow the nearest region as controls move between the player and More.
   const player = panel.closest('.player');
@@ -41,9 +51,19 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   // different controls. Hit-test before layout or focus can change.
   let touchStart;
   player.addEventListener('pointerdown', event => {
-    if (event.pointerType !== 'touch' || !event.isPrimary) return;
-    const hit = document.elementFromPoint(event.clientX, event.clientY);
-    touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
+    let hit = event.target;
+    if (event.pointerType === 'touch') {
+      hit = document.elementFromPoint(event.clientX, event.clientY);
+      if (event.isPrimary) {
+        touchStart = { id: event.pointerId, control: hit?.closest('button, input, select') };
+      }
+    }
+    // A wide contact in the strip can be delivered to Speed or Start.
+    // Claim it before the neighboring control handles pointerdown.
+    if (face.contains(hit)) {
+      if (!face.contains(event.target)) event.stopPropagation();
+      startFace(event);
+    }
   }, true);
   player.addEventListener('click', event => {
     if (event.pointerType !== 'touch' || event.pointerId !== touchStart?.id) return;
@@ -72,6 +92,13 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   const pointers = new Map();
   const keyboardButtons = new Set();
   const buttons = [...panel.querySelectorAll('[data-pad]')];
+  const face = panel.querySelector('.action-buttons');
+  const singles = [...face.querySelectorAll('[data-pad]')];
+  const pair = face.querySelector('.face-pair');
+  const facePointers = new Map();
+  let faceBounds;
+  let slideInput;
+  let combinations;
   const dpad = panel.querySelector('#dpad');
   const base = dpad.querySelector('.stick-base');
   const knob = base.querySelector('.stick-knob');
@@ -186,6 +213,8 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     // Leave native capture in place until lift so an old contact cannot
     // land on another control. Ignore further moves from that contact.
     pointers.clear();
+    facePointers.clear();
+    pair.removeAttribute('data-active');
     resetStick();
   }
 
@@ -237,11 +266,8 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
     if (event.button !== 0) return false;
     // Chromium can retarget a touch in a gap to a nearby button. Check
     // only the starting point so captured drags can still leave the pad.
-    if (event.pointerType === 'touch') {
-      const { left, right, top, bottom } = target.getBoundingClientRect();
-      const { clientX, clientY } = event;
-      if (clientX < left || clientX >= right || clientY < top || clientY >= bottom) return false;
-    }
+    if (event.pointerType === 'touch' &&
+        !contains(target.getBoundingClientRect(), event.clientX, event.clientY)) return false;
     event.preventDefault();
     target.setPointerCapture(event.pointerId);
     return true;
@@ -254,18 +280,45 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   }
   function release(pointerId) {
     pointers.delete(pointerId);
+    facePointers.delete(pointerId);
     if (stick?.id === pointerId) resetStick();
   }
-  function checkStickLayout() {
-    if (!stick) return;
-    // Safe insets can move the pad without a resize or a pointer move.
-    const { rect, id } = stick;
-    const current = dpad.getBoundingClientRect();
-    if (current.left !== rect.left || current.top !== rect.top ||
-        current.width !== rect.width || current.height !== rect.height) {
-      release(id);
-    }
+
+  function checkFaceLayout() {
+    if (facePointers.size && moved(face, faceBounds)) facePointers.clear();
   }
+
+  // A captured event keeps its original target. Use the finger's actual
+  // position so even a wide touch can land in neutral space.
+  function faceMask({ clientX: x, clientY: y }, previous) {
+    if (!contains(faceBounds, x, y)) return 0;
+    const gap = pair.getBoundingClientRect();
+    if (x >= gap.left && x < gap.right) return combinations && contains(gap, x, y) ? 3 : 0;
+    for (const button of singles) {
+      const mask = Number(button.dataset.pad);
+      const rect = button.getBoundingClientRect();
+      const radius = rect.width / 2;
+      // Give a held circle 2px of jitter tolerance, never into the gap.
+      const distance = Math.hypot(x - rect.left - radius, y - rect.top - radius);
+      if (distance <= radius + (previous === mask ? 2 : 0)) return mask;
+    }
+    return 0;
+  }
+  // Give Chromium a target for neutral starts between the buttons too.
+  face.addEventListener('click', event => event.preventDefault());
+  function startFace(event) {
+    if (!touchEnabled || !enabled() || !capture(face, event)) return;
+    checkFaceLayout();
+    if (!facePointers.size) faceBounds = face.getBoundingClientRect();
+    facePointers.set(event.pointerId, faceMask(event));
+    gesture();
+  }
+  face.addEventListener('pointermove', event => {
+    const id = event.pointerId;
+    if (!slideInput) return;
+    checkFaceLayout();
+    if (facePointers.has(id)) facePointers.set(id, faceMask(event, facePointers.get(id)));
+  });
   function moveStick(event) {
     const { id, x, y, rect } = stick;
     const dx = event.clientX - x;
@@ -306,7 +359,7 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
   for (const button of buttons) {
     const mask = Number(button.dataset.pad);
     button.disabled = true;
-    if (!dpad.contains(button)) {
+    if (!dpad.contains(button) && !face.contains(button)) {
       button.addEventListener('pointerdown', event => start(button, event, mask));
     }
     button.addEventListener('keydown', event => {
@@ -340,6 +393,14 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
 
   return {
     clear,
+    setFaceInput(slide, adjacent) {
+      if (slideInput === slide && combinations === adjacent) return;
+      facePointers.clear();
+      slideInput = slide;
+      combinations = adjacent;
+      face.toggleAttribute('data-no-pair', !adjacent);
+      pair.removeAttribute('data-active');
+    },
     setDirectionalInput(input) {
       if (dpad.dataset.input === input) return;
       clear();
@@ -360,15 +421,19 @@ export function controls(panel, canvas, enabled, gesture, speedSelect, { speed, 
       for (const button of buttons) button.disabled = !touchEnabled;
     },
     sample() {
-      checkStickLayout();
+      // Safe insets can move either group without a resize or pointer move.
+      if (stick && moved(dpad, stick.rect)) release(stick.id);
+      checkFaceLayout();
       let local = 0;
       for (const key of keyboard) local |= keys.get(key);
       for (const mask of pointers.values()) local |= mask;
+      for (const mask of facePointers.values()) local |= mask;
       for (const mask of keyboardButtons) local |= mask;
       const [firstPad, secondPad] = Array.from(connectedPads()).filter(standard);
       for (const modifier of modifiers) modifier.sample(firstPad);
       if (!enabled()) return;
       const first = clean(local | (firstPad ? gamepad(firstPad) : 0));
+      pair.toggleAttribute('data-active', combinations && (first & 3) === 3);
       for (const button of buttons) button.toggleAttribute('data-active', Boolean(first & Number(button.dataset.pad)));
       return [first, secondPad ? clean(gamepad(secondPad)) : 0];
     },

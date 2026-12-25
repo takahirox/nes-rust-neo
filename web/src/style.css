@@ -212,7 +212,9 @@ canvas:focus-visible { outline-offset: -3px; }
 .options select { min-height: 32px; padding: 4px 6px; font-size: 13px; }
 .toolbar #control-settings { display: none; }
 .player:has([data-mobile]) .toolbar #control-settings { display: block; }
-#control-settings label { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+#control-settings label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+#control-settings label:first-child { flex-wrap: wrap; }
+#control-settings input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
 #directional-input { padding: 4px 8px; }
 /* Keep the live region and its space through wrapping, replacement, and clearing. */
 #status {
@@ -481,7 +483,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 [data-mobile] .right-controls { grid-template-rows: minmax(0, 1fr) 68px auto; }
 [data-landscape] .left-controls { grid-area: 1 / 1; }
 [data-landscape] .right-controls { grid-area: 1 / 3; }
-.touch [data-pad], .dpad { touch-action: none; }
+.touch [data-pad], .dpad, .action-buttons { touch-action: none; }
 .touch [data-pad] { min-width: 44px; min-height: 44px; padding: 0; font-weight: 650; }
 .dpad {
   display: grid;
@@ -537,8 +539,30 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
   box-shadow: 0 3px 6px #0008;
 }
 .dpad[data-active] .stick-knob { background: var(--accent); border-color: #b4f4d5; }
-.action-buttons { align-self: center; display: flex; align-items: center; gap: 8px; }
+.action-buttons {
+  display: flex;
+  align-items: center;
+  width: min(100%, 132px);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
 .action-buttons button { border-radius: 50%; background: #e5e8e2; width: 52px; height: 52px; transform: translateY(6px); }
+.face-pair {
+  display: grid;
+  place-content: center;
+  flex: 0 0 28px;
+  min-width: 0;
+  height: 40px;
+  border: 1px solid #79b6a0;
+  border-radius: 8px;
+  color: #c7f6e4;
+  background: #19362f;
+  font-size: 11px;
+  font-weight: 650;
+}
+.face-pair[data-active] { color: #102018; background: #97eac8; }
+.action-buttons:has(:disabled) .face-pair { opacity: .42; }
+.action-buttons[data-no-pair] .face-pair { visibility: hidden; }
 .touch .system {
   min-width: 84px;
   font-size: 12px;
@@ -552,7 +576,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
 }
 .touch .system:enabled:hover { background: #43525b; }
 .touch button[data-pad][data-active] { background: #285e4b; border-color: #285e4b; color: white; }
-.action-buttons button + button { transform: translateY(-6px); }
+.action-buttons button:last-child { transform: translateY(-6px); }
 
 /* Each stack is independently measured by fitTools(). The final 6px
    separates the last tool row from the gameplay buttons. */
@@ -641,6 +665,7 @@ main:has([data-mobile]) nav :is(summary, a) { min-width: 44px; }
   [data-landscape] .system { margin-top: calc(3 * var(--tight)); }
   [data-landscape] .side-tools { margin-bottom: var(--tight); gap: var(--tight); }
   [data-landscape] .right-controls { grid-template-rows: minmax(0, 1fr) 44px auto; }
+  [data-landscape] .action-buttons { width: min(100%, 116px); }
   [data-landscape] .action-buttons button { width: 44px; height: 44px; transform: none; }
   [data-landscape] .side-tools :is(#navigation, #speed-controls, #state-controls, #targets) { row-gap: var(--tight); }
 }

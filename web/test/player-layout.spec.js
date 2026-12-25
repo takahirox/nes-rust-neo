@@ -12,7 +12,7 @@ const geometries = [
   { name: '550px short landscape', viewport: { width: 550, height: 320 }, media: ['FDS'] },
 ];
 const controls = [
-  'canvas', '.picture', '#dpad', '#choose-state', '#save-state', '#load-state', '#save-data',
+  'canvas', '.picture', '#dpad', '.face-pair', '#choose-state', '#save-state', '#load-state', '#save-data',
   '#play', '#reset', '#fullscreen', '#exit-fullscreen', '#hold-rewind', '#hold-speed', '#speed-multiplier',
   '#more-controls', '#mute', '#volume', '#scale', '#display',
   '#change-cartridge', '#disk-side', '#disk-toggle',
@@ -91,6 +91,11 @@ async function openGame(page, disk) {
   });
   await page.goto('./');
   await expect(page.locator('#change-cartridge')).toBeEnabled();
+  // Exercise all four individual direction targets in the layout matrix.
+  if (await page.locator('#directional-input').isVisible()) {
+    await page.locator('#directional-input').selectOption('dpad');
+    await page.evaluate(() => scrollTo(0, 0));
+  }
   if (disk) await page.locator('#bios').setInputFiles(fixture('fds-bios.rom'));
   await page.locator('#rom').setInputFiles(fixture(disk ? 'fds-relay.fds' : 'diagnostic.nes'));
   await page.waitForFunction(([address, value]) => window.machine.debug_peek_ram(address) === value,
@@ -462,7 +467,7 @@ test.describe('mobile player', () => {
       }
       await checkGestures(page, ['#menu-options', ...actions, '#choose-state', '#state-target', '#save-data', '#mute'], true);
       if (fullscreen) await checkGestures(page, ['#menu-options #state-controls', '#load-state'], true);
-      await checkGestures(page, ['#menu-title', '#status', '#control-settings label', '#menu-volume',
+      await checkGestures(page, ['#menu-title', '#status', '#control-settings label:first-child', '#menu-volume',
         '#volume', '#menu-speed', '#speed-multiplier', '#toggle-pads'], false);
       await page.locator('#menu-title').dblclick({ position: { x: 8, y: 8 } });
       expect(await page.evaluate(() => getSelection().toString().trim())).toBe('Player');
@@ -575,12 +580,13 @@ test.describe('mobile player', () => {
       const menu = page.locator('#player-menu');
       await page.locator('#more-controls').tap();
       await expect(menu).toBeVisible();
-      await checkGestures(page, ['#menu-title', '#control-settings label', '#disk-side', '#status'], false);
+      await checkGestures(page, ['#menu-title', '#control-settings label:first-child', '#slide-input', '#disk-side', '#status'], false);
       await checkGestures(page, ['#disk-side-label', '#disk-toggle'], true);
+      // With combinations off Chromium must not redirect the gap to A or B.
+      await page.locator('#adjacent-combinations').uncheck();
       await page.locator('#close-menu').tap();
       await expect(menu).toBeHidden();
 
-      // Chromium may redirect a touch in the gap between A and B to a button.
       for (const [selector, held] of [
         ['canvas', false], ['.action-buttons', false],
         ['[data-pad="1"]', true], ['#hold-speed', true], ['#hold-rewind', true],
@@ -660,7 +666,8 @@ test.describe('mobile player', () => {
       if (['.picture', '#dpad', 'canvas'].includes(name)) continue;
       const [a, b, size, tall] = rect;
       expect(receivesTouch, name).toBe(true);
-      expect(Math.min(size, tall), name).toBeGreaterThanOrEqual(44);
+      if (name === '.face-pair') expect([size, tall]).toEqual([28, 40]);
+      else expect(Math.min(size, tall), name).toBeGreaterThanOrEqual(44);
       expect(a >= left && b >= top && a + size <= width - right && b + tall <= height - bottom, name).toBe(true);
       if (sideways) expect(a + size <= x || a >= x + w, name).toBe(true);
       else expect(b, name).toBeGreaterThanOrEqual(y + h);
@@ -680,6 +687,12 @@ test.describe('mobile player', () => {
       if (targets[id]) expect(targets[id].rect[0] + targets[id].rect[2], id).toBeLessThanOrEqual(center);
     }
     if (pads) {
+      const [pairX, pairY] = targets['.face-pair'].rect;
+      const [bx, by, bw] = targets['[data-pad="2"]'].rect;
+      const [ax, ay] = targets['[data-pad="1"]'].rect;
+      expect([bx + bw, ax]).toEqual([pairX, pairX + 28]);
+      expect(by - ay).toBe(available < 240 ? 0 : 12);
+      expect(pairY + 40).toBeLessThan(targets['[data-pad="8"]'].rect[1]);
       for (const mask of [16, 32, 64, 128, 4]) expect(targets[`[data-pad="${mask}"]`].rect[0]).toBeLessThan(center);
       for (const mask of [1, 2, 8]) expect(targets[`[data-pad="${mask}"]`].rect[0]).toBeGreaterThanOrEqual(center);
       const minimum = available >= 300 ? 20 : available >= 240 ? 12 : 1;
